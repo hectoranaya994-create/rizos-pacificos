@@ -1150,10 +1150,10 @@ async function nvGuardar(facturarYa) {
 /* ---------- FACTURAS Y DESPACHOS ---------- */
 const FP = { est: 'facturado', q: '', ven: '' };
 function vPedidos() {
-  const cnt = k => pedidos().filter(o => o.estado === k).length;
+  const cnt = k => pedidos().filter(o => k === 'puesto' ? o.canal === 'puesto' && VALIDOS.includes(o.estado) : o.estado === k && o.canal !== 'puesto').length;
   $('app').innerHTML = `
   <div class="row between"><h2>Facturas y despachos</h2><button class="btn acc" onclick="nuevaVenta()">+ Nueva venta</button></div>
-  <div class="tabs2">${[['facturado', 'Por despachar'], ['despachado', 'En ruta'], ['entregado', 'Entregados'], ['rechazado', 'Rechazados'], ['anulado', 'Anulados'], ['todos', 'Todos']].map(([k, t]) => `<button class="${FP.est === k ? 'on' : ''}" onclick="FP.est='${k}';vPedidos()">${t} (${k === 'todos' ? pedidos().length : cnt(k)})</button>`).join('')}</div>
+  <div class="tabs2">${[['facturado', 'Por despachar'], ['despachado', 'En ruta'], ['entregado', 'Entregados'], ['rechazado', 'Rechazados'], ['anulado', 'Anulados'], ['puesto', '🛒 Puesto'], ['todos', 'Todos']].map(([k, t]) => `<button class="${FP.est === k ? 'on' : ''}" onclick="FP.est='${k}';vPedidos()">${t} (${k === 'todos' ? pedidos().length : cnt(k)})</button>`).join('')}</div>
   ${FP.est === 'facturado' && pedidos().some(o => o.estado === 'facturado') ? `<div class="alert info row between" style="margin-top:0"><span>🧺 Arma la lista de alistamiento y la planilla de cargue de lo que hay por despachar.</span><button class="btn sm acc" onclick="alistamiento()">Alistamiento y cargue</button></div>` : ''}
   <div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Buscar cliente, factura o pedido…" value="${esc(FP.q)}" oninput="FP.q=this.value;tablaPedidos()">
   <select style="width:auto" onchange="FP.ven=this.value;tablaPedidos()"><option value="">Todos los vendedores</option>${vendedores().map(v => `<option value="${v.id}" ${FP.ven === v.id ? 'selected' : ''}>${esc(v.nombre)}</option>`).join('')}</select></div>
@@ -1162,7 +1162,7 @@ function vPedidos() {
 }
 function tablaPedidos() {
   const q = FP.q.toLowerCase().trim();
-  const rows = pedidos().filter(o => (FP.est === 'todos' || o.estado === FP.est) && (!FP.ven || o.vendedorId === FP.ven) && (!q || (numPedido(o) + ' ' + (o.factura ? o.factura.num + ' ' + o.factura.externa : '') + ' ' + C(o.clienteId).nombre).toLowerCase().includes(q)))
+  const rows = pedidos().filter(o => (FP.est === 'todos' || (FP.est === 'puesto' ? o.canal === 'puesto' : o.estado === FP.est && o.canal !== 'puesto')) && (!FP.ven || o.vendedorId === FP.ven) && (!q || (numPedido(o) + ' ' + (o.factura ? o.factura.num + ' ' + o.factura.externa : '') + ' ' + C(o.clienteId).nombre).toLowerCase().includes(q)))
     .sort((a, b) => b.ts - a.ts).slice(0, 200);
   $('tbPed').innerHTML = rows.map(o => { const c = C(o.clienteId); return `<tr class="clk" onclick="${o.estado === 'por_aprobar' ? `revisar('${o.id}')` : `verPedido('${o.id}')`}"><td><b>${o.factura ? o.factura.num : '—'}</b><div class="small mut">${numPedido(o)}</div></td><td>${fFecha(o.fecha)}</td><td>${esc(c.nombre)}<div class="small mut">${esc(c.municipio)}</div></td><td>${esc(V(o.vendedorId).nombre)}</td><td>${bEstado(o.estado)}</td><td>${o.pago === 'credito' ? 'Crédito' : 'Contado'}</td><td class="n"><b>${fmt(o.total)}</b></td><td onclick="event.stopPropagation()">${o.estado === 'facturado' ? `<button class="btn sm acc" onclick="estado('${o.id}','despachado')">Despachar</button>` : o.estado === 'despachado' ? `<button class="btn sm ok" onclick="estado('${o.id}','entregado')">Entregado</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">No hay registros en esta vista.</td></tr>';
 }
@@ -1228,7 +1228,7 @@ function verPedido(id, recienFacturado, recienDespachado) {
   openModal(o.factura ? 'Factura ' + o.factura.num : 'Pedido ' + numPedido(o), `
     ${recienFacturado ? '<div class="alert ok">✅ Pedido aprobado y facturado. El stock ya se descontó y el vendedor fue notificado.</div>' : ''}
     ${recienDespachado ? `<div class="alert info row between" style="gap:8px"><span>🚚 Despachada · quedó <b>En ruta</b>. Imprime la remisión para el conductor.</span><span class="row" style="gap:6px"><button class="btn sm acc" onclick="imprimir('${o.id}')">🖨 Remisión</button><button class="btn sm sec" onclick="imprimirVenta('${o.id}')">🖨 Documento de venta</button></span></div>` : ''}
-    <div class="row" style="margin-bottom:10px">${bEstado(o.estado)}<span class="b mut">${o.pago === 'credito' ? 'Crédito · vence ' + fFecha(o.vence) : 'Contado'}</span><span class="small mut">Pedido ${numPedido(o)} · ${esc(V(o.vendedorId).nombre)} · ${fFecha(o.fecha)} ${fHora(o.ts)}</span></div>
+    <div class="row" style="margin-bottom:10px">${bEstado(o.estado)}<span class="b mut">${o.pago === 'credito' ? 'Crédito · vence ' + fFecha(o.vence) : 'Contado' + (o.medio ? ' · ' + o.medio : '')}</span>${o.canal === 'puesto' ? `<span class="b info">🛒 Puesto${o.atendio ? ' · ' + esc(o.atendio) : ''}</span>` : ''}<span class="small mut">Pedido ${numPedido(o)} · ${esc(V(o.vendedorId).nombre)} · ${fFecha(o.fecha)} ${fHora(o.ts)}</span></div>
     <div style="margin-bottom:10px"><b>${esc(c.nombre)}</b><div class="small mut">${esc(c.contacto)} · ${esc(c.tel)} · ${esc(c.barrio)}, ${esc(c.municipio)}</div></div>
     ${o.factura ? `<div class="row small" style="margin-bottom:8px"><span>Factura interna <b>${o.factura.num}</b> del ${fFecha(o.factura.fecha)}</span><span>· Factura electrónica: <b>${esc(o.factura.externa || 'sin registrar')}</b></span><button class="btn sm sec" onclick="editarExterna('${o.id}')">Editar</button></div>` : ''}
     ${o.motivo ? `<div class="alert bad">Motivo: ${esc(o.motivo)}</div>` : ''}
@@ -1247,7 +1247,7 @@ function verPedido(id, recienFacturado, recienDespachado) {
     <div class="mfoot">
       ${!['anulado', 'rechazado', 'por_aprobar'].includes(o.estado) ? `<button class="btn bad" onclick="estado('${o.id}','anulado')">Anular</button>` : ''}
       ${o.factura && o.estado !== 'anulado' ? `<button class="btn" onclick="vistaPrevia('${o.id}','cobro')">👁 Vista previa</button><button class="btn sec" onclick="imprimirVenta('${o.id}')">🖨 Documento de venta</button><button class="btn sec" onclick="imprimirCobro('${o.id}')">🖨 Cuenta de cobro</button><button class="btn sec" onclick="imprimir('${o.id}')">🖨 Remisión</button>` : ''}
-      ${o.factura && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="formDevolucion('${o.id}')">↩️ Devolución</button>` : ''}
+      ${(o.factura || o.canal === 'puesto') && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="formDevolucion('${o.id}')">↩️ Devolución</button>` : ''}
       ${saldo ? `<button class="btn acc" onclick="formAbono('${o.id}')">Registrar abono</button>` : ''}
       ${c.tel ? `<a class="btn wa" target="_blank" href="${waLink(c.tel, textoPedido(o))}">WhatsApp al cliente</a>` : ''}
       ${o.estado === 'facturado' ? `<button class="btn acc" onclick="estado('${o.id}','despachado')">Marcar despachado</button>` : ''}
@@ -1651,6 +1651,7 @@ function formProducto(pid) {
       <label><span id="fpCosT">Costo</span> ${pid ? '' : '<span class="small mut">(opcional · se toma de la factura)</span>'}<input id="fpCos" type="number" min="0" step="any" value="${p.costo ? Math.round(p.costo * factorDe(p) * 100) / 100 : ''}" placeholder="Se llena con la entrada de mercancía" oninput="margenPrev()"></label>
       <label><span id="fpPreT">Precio mayorista</span><input id="fpPre" type="number" min="0" step="any" value="${p.precio ? Math.round(p.precio * factorDe(p) * 100) / 100 : ''}" oninput="margenPrev()"></label>
       <label>Stock mínimo <span class="small mut">(unidades · opcional)</span><input id="fpMin" type="number" min="0" value="${p.min || ''}" placeholder="Para alertas de reposición"></label>
+      <label>🛒 Precio detal puesto <span class="small mut">(por unidad · opcional)</span><input id="fpDet" type="number" min="0" step="any" value="${p.precioDetal || ''}" placeholder="Ej: 1000"></label>
       ${pid ? `<label>Stock actual <a href="#" onclick="event.preventDefault();ajustarStock('${pid}')" style="font-weight:600">· Ajustar</a><input value="${fmtCant(p, p.stock)}${factorDe(p) > 1 ? ' (' + p.stock + ' und)' : ''}" disabled></label>` : `<label>Stock inicial <span class="small mut">(unidades · opcional)</span><input id="fpSto" type="number" min="0" value="" placeholder="Normalmente entra con la compra"></label>`}
     </div>
     <div class="small mut" id="mgPrev" style="margin-top:8px"></div>
@@ -1729,6 +1730,7 @@ function guardarProducto(pid) {
   if (es.some(e => e.precio < d.costo) && !confirm('Alguna escala queda por debajo del costo. ¿Guardar igual?')) return;
   d.escalas = es.length ? es : null;
   d.grupoEsc = $('fpGrp').value.trim().toUpperCase().replace(/\s+/g, ' ') || null;
+  d.precioDetal = numIn($('fpDet').value) || null;
   const otrosGrp = d.grupoEsc ? productos().filter(x => x.id !== pid && grupoDe(x) === d.grupoEsc) : [];
   const conEsc = otrosGrp.find(x => escalasDe(x).length);   // entra a un grupo que ya tiene precios por cantidad y este no tiene
   if (!d.escalas && conEsc && confirm(`El grupo ${d.grupoEsc} tiene precios por cantidad (${escalasTxt(conEsc)}). ¿Usarlos también en este producto?`)) d.escalas = escalasDe(conEsc).map(e => ({ desde: e.desde, precio: e.precio }));
@@ -2215,7 +2217,7 @@ function movimientosCaja() {
     if (o.estado === 'anulado') return;
     const cli = C(o.clienteId) ? C(o.clienteId).nombre : '', num = o.factura ? o.factura.num : o.id;
     abonos(o).filter(a => a.confirmado).forEach(a => out.push({ id: o.id + '_' + a.id, tipo: 'recaudo', fecha: a.fecha, ts: a.confirmadoTs || a.ts || tsDe(a.fecha), cuenta: cuentaDeMedio(a.medio), monto: a.valor, txt: 'Recaudo ' + num + ' · ' + cli + ' (' + a.medio + ')', auto: true }));
-    if (o.pago === 'contado' && o.estado === 'entregado') out.push({ id: o.id + '_C', tipo: 'venta_contado', fecha: o.entregadoTs ? iso(new Date(o.entregadoTs)) : o.fecha, ts: o.entregadoTs || o.ts, cuenta: cuentaDeMedio('Efectivo'), monto: o.total, txt: 'Venta de contado ' + num + ' · ' + cli, auto: true });
+    if (o.pago === 'contado' && o.estado === 'entregado') out.push({ id: o.id + '_C', tipo: 'venta_contado', fecha: o.entregadoTs ? iso(new Date(o.entregadoTs)) : o.fecha, ts: o.entregadoTs || o.ts, cuenta: cuentaDeMedio(o.medio || 'Efectivo'), monto: o.total, txt: (o.canal === 'puesto' ? 'Venta puesto ' + num + ' (' + (o.medio || 'Efectivo') + ')' : 'Venta de contado ' + num + ' · ' + cli), auto: true });
   });
   vals(DB.liquidaciones).filter(l => l.estado === 'recibida' && l.diferencia).forEach(l => out.push({ id: 'LQ' + l.id, tipo: 'faltante', fecha: iso(new Date(l.recibidaTs || l.ts)), ts: l.recibidaTs || l.ts, cuenta: cuentaDeMedio('Efectivo'), monto: -l.diferencia, txt: (l.diferencia > 0 ? 'Faltante' : 'Sobrante') + ' en liquidación de ' + V(l.vendedorId).nombre, auto: true }));
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.ts || 0) - (b.ts || 0));
@@ -2536,7 +2538,7 @@ function devCalc() {
       : `<div class="alert info">Crédito: el saldo que debe el cliente baja de <b>${fmt(saldoAntes)}</b> a <b>${fmt(saldoDesp)}</b>. No hay que devolverle plata.</div>`;
   } else {
     plata = o.estado === 'entregado'
-      ? `<div class="alert warn">Venta de contado ya cobrada: hay que <b>devolverle ${fmt(r.reembolso)}</b> al cliente. Se descuentan solos de <b>${esc(cuentaDeMedio('Efectivo'))}</b> en Finanzas.</div>`
+      ? `<div class="alert warn">Venta de contado ya cobrada: hay que <b>devolverle ${fmt(r.reembolso)}</b> al cliente. Se descuentan solos de <b>${esc(cuentaDeMedio(o.medio || 'Efectivo'))}</b> en Finanzas.</div>`
       : `<div class="alert info">Contado todavía sin entregar: solo baja lo que hay que cobrarle, a <b>${fmt(r.totalDespues)}</b>.</div>`;
   }
   $('dvRes').innerHTML = `<div style="max-width:340px;margin-left:auto">
@@ -2552,7 +2554,7 @@ async function guardarDevolucion(id) {
   if (!r.dev.length) return toast('Escribe cuántas unidades devuelve');
   const num = o.factura ? o.factura.num : numPedido(o), cli = C(o.clienteId).nombre;
   const motivo = $('dvMot').value, nota = $('dvNota').value.trim(), fecha = $('dvFec').value || TODAY();
-  const cta = r.reembolso > 0 ? (o.pago === 'credito' ? DEV.cta : cuentaDeMedio('Efectivo')) : null;
+  const cta = r.reembolso > 0 ? (o.pago === 'credito' ? DEV.cta : cuentaDeMedio(o.medio || 'Efectivo')) : null;
   if (o.pago === 'credito' && cta && saldoCuenta(cta) < r.reembolso && !confirm(`${cta} tiene ${fmt(saldoCuenta(cta))}. ¿Registrar igual? (quedará en negativo)`)) return;
   if (!confirm(`Registrar devolución en ${num} por ${fmt(r.valor)}?\n\nLa factura queda en ${fmt(r.totalDespues)}.${r.reembolso ? `\nSe le devuelven ${fmt(r.reembolso)} al cliente (${cta}).` : ''}`)) return;
   $('btnDev').disabled = true;
