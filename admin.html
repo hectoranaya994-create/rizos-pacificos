@@ -1865,6 +1865,16 @@ function enPagoUI() {
 // Números como se escriben en Colombia: 7298,93 · 7.298,93 · 7298.93 (antes la coma multiplicaba el costo x100)
 const numIn = v => { const n = numCO(v); return n > 0 ? n : 0; };
 const r2 = n => Math.round(n * 100) / 100;   // costos unitarios con 2 decimales: así los subtotales cuadran con el total
+// COSTO PROMEDIO PONDERADO: mezcla lo que hay en bodega a su costo con lo que entra a su costo nuevo.
+// (stock actual × costo actual + cantidad que entra × costo nuevo) ÷ (stock actual + cantidad que entra)
+// Si no había stock o el producto no tenía costo, queda el costo de la compra.
+function costoPromedio(stockAnt, costoAnt, q, valor) {
+  const s = Math.max(0, +stockAnt || 0), c = +costoAnt || 0;
+  if (!(q > 0)) return r2(c);
+  return (s > 0 && c > 0) ? r2((s * c + valor) / (s + q)) : r2(valor / q);
+}
+// Suma cantidad y valor por producto (una compra puede traer el mismo producto en varias líneas)
+function aggCompra(LC) { const a = {}; LC.forEach(l => { const x = a[l.pid] = a[l.pid] || { q: 0, v: 0 }; x.q += l.cant; x.v += l.cant * l.final; }); return a; }
 const fmtC = n => '$' + (+n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
 function enFlete() { return $('enFlete') ? numIn($('enFlete').value) : 0; }
 function enCostos() {
@@ -1923,9 +1933,9 @@ function enAdd() {
   ENT.lineas.push({ pid: p.id, cant, costo }); $('enProd').value = ''; $('enCos').value = ''; $('enProd').focus(); enRender();
 }
 function enRender() {
-  const LC = enCostos(), flete = enFlete(), base = sum(ENT.lineas, l => l.cant * l.costo);
+  const LC = enCostos(), flete = enFlete(), base = sum(ENT.lineas, l => l.cant * l.costo), AGR = aggCompra(LC);
   enPagoUI();
-  $('enBody').innerHTML = `<div class="tw"><table><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Costo factura</th>${flete ? '<th class="n">+ Flete c/u</th><th class="n">Costo final</th>' : ''}<th class="n">Subtotal</th><th></th></tr></thead><tbody>${LC.map((l, i) => { const p = P(l.pid); return `<tr><td style="white-space:normal">${esc(p.nombre)}${l.final !== p.costo ? `<div class="small" style="color:var(--warn)">Costo anterior ${fmt(p.costo)} → margen ${p.precio ? ((p.precio - l.final) / p.precio * 100).toFixed(0) : 0}%</div>` : ''}</td><td class="n"><input type="number" min="1" value="${l.cant}" style="width:70px;text-align:right" onchange="ENT.lineas[${i}].cant=Math.max(1,parseInt(this.value,10)||1);setTimeout(enRender)">${factorDe(p) > 1 ? `<div class="small mut">= ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n"><input type="text" inputmode="decimal" value="${String(l.costo).replace('.', ',')}" style="width:100px;text-align:right" onchange="const v=numIn(this.value);if(v>0)ENT.lineas[${i}].costo=v;setTimeout(enRender)"></td>${flete ? `<td class="n">${fmtC(l.fleteU)}</td><td class="n"><b>${fmtC(l.final)}</b></td>` : ''}<td class="n">${fmt(l.sub)}</td><td><button class="btn sm sec" onclick="ENT.lineas.splice(${i},1);enRender()">✕</button></td></tr>`; }).join('') || `<tr><td colspan="${flete ? 7 : 5}" class="mut">Agrega los productos de la factura del proveedor.</td></tr>`}</tbody></table></div>
+  $('enBody').innerHTML = `<div class="tw"><table><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Costo factura</th>${flete ? '<th class="n">+ Flete c/u</th><th class="n">Costo final</th>' : ''}<th class="n">Subtotal</th><th></th></tr></thead><tbody>${LC.map((l, i) => { const p = P(l.pid); return `<tr><td style="white-space:normal">${esc(p.nombre)}${(() => { const np = ENT.edit ? l.final : costoPromedio(p.stock, p.costo, AGR[l.pid].q, AGR[l.pid].v); return np !== p.costo ? `<div class="small" style="color:var(--warn)">${ENT.edit ? 'Costo anterior ' + fmt(p.costo) : `Costo hoy ${fmt(p.costo)} (${p.stock} und) → queda en ${fmt(np)} (promedio)`} · margen ${p.precio ? ((p.precio - np) / p.precio * 100).toFixed(0) : 0}%</div>` : ''; })()}</td><td class="n"><input type="number" min="1" value="${l.cant}" style="width:70px;text-align:right" onchange="ENT.lineas[${i}].cant=Math.max(1,parseInt(this.value,10)||1);setTimeout(enRender)">${factorDe(p) > 1 ? `<div class="small mut">= ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n"><input type="text" inputmode="decimal" value="${String(l.costo).replace('.', ',')}" style="width:100px;text-align:right" onchange="const v=numIn(this.value);if(v>0)ENT.lineas[${i}].costo=v;setTimeout(enRender)"></td>${flete ? `<td class="n">${fmtC(l.fleteU)}</td><td class="n"><b>${fmtC(l.final)}</b></td>` : ''}<td class="n">${fmt(l.sub)}</td><td><button class="btn sm sec" onclick="ENT.lineas.splice(${i},1);enRender()">✕</button></td></tr>`; }).join('') || `<tr><td colspan="${flete ? 7 : 5}" class="mut">Agrega los productos de la factura del proveedor.</td></tr>`}</tbody></table></div>
   ${flete ? `<div class="tot" style="max-width:300px;margin-left:auto"><span>Mercancía</span><span>${fmt(base)}</span></div><div class="tot" style="max-width:300px;margin-left:auto"><span>Flete</span><span>${fmt(flete)}</span></div>` : ''}
   <div class="tot big" style="max-width:300px;margin-left:auto"><span>Total compra</span><span>${fmt(base + flete)}</span></div>
   <div class="mfoot"><button class="btn sec" onclick="closeModal()">Cancelar</button><button class="btn" id="btnEnt" onclick="guardarEntrada()">${ENT.edit ? 'Guardar cambios' : 'Guardar entrada'}</button></div>`;
@@ -1939,7 +1949,9 @@ async function guardarEntrada() {
   let n; try { n = await siguiente('com'); } catch (e) { $('btnEnt').disabled = false; return toast(e.message); }
   const id = 'COM-' + pad(n, 4), upd = {}, sube = {};
   const LC = enCostos(), flete = enFlete();
-  LC.forEach(l => { sube[l.pid] = (sube[l.pid] || 0) + l.cant; upd[`productos/${l.pid}/costo`] = l.final; });
+  const AG = aggCompra(LC), prom = {};
+  for (const pid in AG) prom[pid] = costoPromedio(P(pid).stock, P(pid).costo, AG[pid].q, AG[pid].v);
+  LC.forEach(l => { sube[l.pid] = (sube[l.pid] || 0) + l.cant; upd[`productos/${l.pid}/costo`] = prom[l.pid]; });
   // Pago: contado sale de caja ya; crédito queda en cuentas por pagar. El flete a transportadora es un pago aparte.
   const fec = $('enFec').value || TODAY(), cond = $('enCond').value, plazo = Math.max(1, parseInt($('enPlazo').value, 10) || 30), cta = $('enCta').value;
   const fMod = flete ? $('enFMod').value : null, trans = flete && fMod === 'transportadora' ? ($('enTr').value.trim() || 'Transportadora') : null;
@@ -1949,7 +1961,7 @@ async function guardarEntrada() {
   if (cond === 'contado') { const mid = uid('M'); upd['movimientos/' + mid] = { id: mid, tipo: 'pago_prov', fecha: fec, ts: Date.now(), cuenta: cta, valor: aProv, compraId: id, tercero: prov, desc: 'Pago de contado ' + id + ($('enFacP').value.trim() ? ' · fact. ' + $('enFacP').value.trim() : '') }; }
   if (fYa) { const mid = uid('M'); upd['movimientos/' + mid] = { id: mid, tipo: 'pago_flete', fecha: fec, ts: Date.now() + 1, cuenta: cta, valor: flete, compraId: id, tercero: trans, desc: 'Flete ' + id + ' · ' + trans }; }
   for (const pid in sube) upd[`productos/${pid}/stock`] = P(pid).stock + sube[pid];
-  upd['compras/' + id] = { id, fecha: $('enFec').value || TODAY(), proveedor: prov, facturaProv: $('enFacP').value.trim(), lineas: LC.map(l => ({ pid: l.pid, cant: l.cant, costo: l.final, costoFactura: l.costo, costoAnt: P(l.pid).costo })), flete, total: merc + flete, condicion: cond, plazo: cond === 'credito' ? plazo : 0, vence: cond === 'credito' ? addDays(fec, plazo) : fec, fleteModo: fMod, transportadora: trans };
+  upd['compras/' + id] = { id, fecha: $('enFec').value || TODAY(), proveedor: prov, facturaProv: $('enFacP').value.trim(), lineas: LC.map(l => ({ pid: l.pid, cant: l.cant, costo: l.final, costoFactura: l.costo, costoAnt: P(l.pid).costo, stockAnt: P(l.pid).stock, costoProm: prom[l.pid] })), flete, total: merc + flete, condicion: cond, plazo: cond === 'credito' ? plazo : 0, vence: cond === 'credito' ? addDays(fec, plazo) : fec, fleteModo: fMod, transportadora: trans };
   const provs = DB.config.proveedores || []; if (!provs.includes(prov)) upd['config/proveedores'] = [...provs, prov];
   if (ENT.oc && DB.ordenes && DB.ordenes[ENT.oc]) {   // vino de una orden de compra: se marca lo recibido
     const oc = DB.ordenes[ENT.oc], rec = { ...(oc.recibido || {}) };
@@ -1977,11 +1989,16 @@ function guardarEdicionCompra(cid) {
   pids.forEach(pid => { const d = (qNew[pid] || 0) - (qOld[pid] || 0); if (d) upd[`productos/${pid}/stock`] = P(pid).stock + d; });
   // Costo del producto: se corrige solo si no ha entrado otra compra después que lo haya cambiado
   const vl = pid => viejas.filter(l => l.pid === pid).pop(), nl = pid => LC.filter(l => l.pid === pid).pop(), sinTocar = [];
+  const AG = aggCompra(LC), promE = {};
+  // costo que dejó esta compra en el producto (promedio; en compras viejas era el costo de la factura)
+  const dejo = o => o.costoProm != null ? o.costoProm : o.costo;
   pids.forEach(pid => {
     const o = vl(pid), n = nl(pid), cur = P(pid).costo;
-    if (n && (!o || cur === o.costo)) { if (n.final !== cur) upd[`productos/${pid}/costo`] = n.final; }
-    else if (!n && o && cur === o.costo && o.costoAnt != null) upd[`productos/${pid}/costo`] = o.costoAnt;
-    else if (n && o && n.final !== o.costo) sinTocar.push(P(pid).nombre);
+    if (n) promE[pid] = o && o.stockAnt != null ? costoPromedio(o.stockAnt, o.costoAnt, AG[pid].q, AG[pid].v)
+                       : o ? n.final : costoPromedio(P(pid).stock, cur, AG[pid].q, AG[pid].v);
+    if (n && (!o || cur === dejo(o))) { if (promE[pid] !== cur) upd[`productos/${pid}/costo`] = promE[pid]; }
+    else if (!n && o && cur === dejo(o) && o.costoAnt != null) upd[`productos/${pid}/costo`] = o.costoAnt;
+    else if (n && o && promE[pid] !== dejo(o)) sinTocar.push(P(pid).nombre);
   });
   // Pagos automáticos (los que creó la entrada): se ajustan a la diferencia; los pagos hechos a mano no se tocan
   const pagos = movs().filter(m => m.compraId === cid), now = Date.now();
@@ -2006,7 +2023,7 @@ function guardarEdicionCompra(cid) {
   } else if (autoF) upd['movimientos/' + autoF.id] = null;   // ya no hay flete aparte, o quedó por pagar
   if (prov !== c.proveedor) pagos.filter(m => m.tipo === 'pago_prov' && m.tercero === c.proveedor && !upd['movimientos/' + m.id]).forEach(m => upd[`movimientos/${m.id}/tercero`] = prov);
   const antes = { ts: now, proveedor: c.proveedor, facturaProv: c.facturaProv || '', fecha: c.fecha, total: c.total, flete: c.flete || 0, condicion: c.condicion || '', lineas: viejas.map(l => ({ pid: l.pid, cant: l.cant, costo: l.costoFactura != null ? l.costoFactura : l.costo })) };
-  const nuevo = { ...c, fecha: fec, proveedor: prov, facturaProv: $('enFacP').value.trim(), lineas: LC.map(l => { const o = vl(l.pid); return { pid: l.pid, cant: l.cant, costo: l.final, costoFactura: l.costo, costoAnt: o && o.costoAnt != null ? o.costoAnt : P(l.pid).costo }; }), flete, total: merc + flete, condicion: cond, plazo: cond === 'credito' ? plazo : 0, vence: cond === 'credito' ? addDays(fec, plazo) : fec, fleteModo: fMod, transportadora: trans, editadoTs: now, ediciones: [...(c.ediciones || []), antes].slice(-10) };
+  const nuevo = { ...c, fecha: fec, proveedor: prov, facturaProv: $('enFacP').value.trim(), lineas: LC.map(l => { const o = vl(l.pid); return { pid: l.pid, cant: l.cant, costo: l.final, costoFactura: l.costo, costoAnt: o && o.costoAnt != null ? o.costoAnt : P(l.pid).costo, stockAnt: o ? (o.stockAnt != null ? o.stockAnt : null) : P(l.pid).stock, costoProm: promE[l.pid] }; }), flete, total: merc + flete, condicion: cond, plazo: cond === 'credito' ? plazo : 0, vence: cond === 'credito' ? addDays(fec, plazo) : fec, fleteModo: fMod, transportadora: trans, editadoTs: now, ediciones: [...(c.ediciones || []), antes].slice(-10) };
   upd['compras/' + cid] = nuevo;
   const provs = DB.config.proveedores || []; if (!provs.includes(prov)) upd['config/proveedores'] = [...provs, prov];
   guardar(upd); closeModal(); render(); historialCompras();
@@ -2461,7 +2478,7 @@ async function anularCompra(cid) {
   if (!mot) return;
   const upd = { [`compras/${cid}/anulada`]: true, [`compras/${cid}/anuladaTs`]: Date.now(), [`compras/${cid}/motivo`]: mot };
   for (const pid in sale) if (P(pid)) upd[`productos/${pid}/stock`] = P(pid).stock - sale[pid];
-  (c.lineas || []).forEach(l => { if (P(l.pid) && l.costoAnt != null && P(l.pid).costo === l.costo) upd[`productos/${l.pid}/costo`] = l.costoAnt; });
+  (c.lineas || []).forEach(l => { if (P(l.pid) && l.costoAnt != null && P(l.pid).costo === (l.costoProm != null ? l.costoProm : l.costo)) upd[`productos/${l.pid}/costo`] = l.costoAnt; });
   pagos.forEach(m => upd['movimientos/' + m.id] = null);
   guardar(upd); toast('Compra ' + cid + ' anulada'); render(); historialCompras();
 }
