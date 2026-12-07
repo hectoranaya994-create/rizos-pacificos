@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Facturación · Rizos Pacíficos</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@800&display=swap">
 <style>
 /* estilos.css — compartido por vendedor.html y admin.html */
 :root{
@@ -1011,7 +1012,7 @@ function imprimirCot() {
   const bruto = sum(ls, l => l.cant * l.precio), total = calcTotal(ls, REV.desc), cred = REV.pago === 'credito', B = 'border:1px solid #444';
   $('print').innerHTML = `<div class="doc" style="-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12px">
     <table style="width:100%;border:0;margin-bottom:8px"><tr>
-      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}<div style="font-size:22px;font-weight:800;color:#5b2350">${esc(EMPRESA)}</div>
+      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}${nombreDoc(26)}
         <div style="font-size:11px;line-height:1.4;margin-top:4px">${e.titular ? esc(e.titular) + '<br>' : ''}${e.doc ? esc(e.doc) + '<br>' : ''}${[e.dir, e.tel ? 'Tel. ' + e.tel : ''].filter(Boolean).map(esc).join(' · ')}</div></td>
       <td style="border:0;vertical-align:top;text-align:right"><div style="display:inline-block;${B};border-radius:8px;padding:8px 12px;text-align:center">
         <div style="font-size:11px;letter-spacing:.5px">COTIZACIÓN</div><div style="font-size:18px;font-weight:800">${numPedido(o)}</div><div style="font-size:11px">${fFecha(TODAY())}</div></div></td></tr></table>
@@ -1205,12 +1206,12 @@ function imprimirAlist() {
   const ruta = ALI.ven ? V(ALI.ven).zona + ' · ' + V(ALI.ven).nombre : 'Todas las rutas';
   const contado = sel.filter(o => o.pago === 'contado');
   $('print').innerHTML = `<div class="doc">
-    <div class="hd"><div><h1>${esc(EMPRESA)}</h1><div>Lista de alistamiento</div></div><div style="text-align:right"><b>${esc(ruta)}</b><br>${fFecha(TODAY())} · ${sel.length} facturas</div></div>
+    <div class="hd"><div>${nombreDoc(24)}<div>Lista de alistamiento</div></div><div style="text-align:right"><b>${esc(ruta)}</b><br>${fFecha(TODAY())} · ${sel.length} facturas</div></div>
     <table><thead><tr><th>✓</th><th>Código</th><th>Producto</th><th>Categoría</th><th style="text-align:right">Cantidad</th></tr></thead><tbody>${items.map(i => `<tr><td>☐</td><td>${esc(i.p.sku)}</td><td>${esc(i.p.nombre)}</td><td>${esc(i.p.cat)}</td><td style="text-align:right"><b>${fmtCant(i.p, i.q)}</b>${factorDe(i.p) > 1 ? ` <span style="color:#777">(${i.q} und)</span>` : ''}</td></tr>`).join('')}</tbody></table>
     <p><b>Total unidades:</b> ${sum(items, i => i.q)}</p>
     <div class="firmas"><div>Alistó</div><div>Revisó</div></div>
     <div style="page-break-before:always"></div>
-    <div class="hd" style="margin-top:20px"><div><h1>${esc(EMPRESA)}</h1><div>Planilla de cargue y entrega</div></div><div style="text-align:right"><b>${esc(ruta)}</b><br>${fFecha(TODAY())}</div></div>
+    <div class="hd" style="margin-top:20px"><div>${nombreDoc(24)}<div>Planilla de cargue y entrega</div></div><div style="text-align:right"><b>${esc(ruta)}</b><br>${fFecha(TODAY())}</div></div>
     <table><thead><tr><th>#</th><th>Factura</th><th>Cliente</th><th>Dirección</th><th>Tel.</th><th style="text-align:right">Total</th><th>Pago</th><th>Recibido / firma</th></tr></thead><tbody>${sel.map((o, i) => { const c = C(o.clienteId); return `<tr><td>${i + 1}</td><td>${o.factura.num}</td><td>${esc(c.nombre)}</td><td>${esc(c.barrio)}, ${esc(c.municipio)}</td><td>${esc(c.tel)}</td><td style="text-align:right">${fmt(o.total)}</td><td>${o.pago === 'contado' ? '<b>COBRAR</b>' : 'Crédito'}</td><td style="width:140px"></td></tr>`; }).join('')}</tbody></table>
     <p><b>Valor total cargado:</b> ${fmt(sum(sel, o => o.total))} · <b>Contado a cobrar en la entrega:</b> ${fmt(sum(contado, o => o.total))} (${contado.length} facturas)</p>
     <div class="firmas"><div>Conductor</div><div>Despachador</div><div>Recibió en oficina (cierre)</div></div></div>`;
@@ -1269,7 +1270,7 @@ function imprimirRemisiones(ids) {
 function docRemision(o) {
   const c = C(o.clienteId), bruto = brutoDe(o);
   return `<div class="doc">
-    <div class="hd"><div style="display:flex;align-items:center;gap:10px">${logoDoc(52)}<div><h1>${esc(EMPRESA)}</h1><div>Remisión de despacho</div></div></div><div style="text-align:right"><b>${o.factura.num}</b><br>Fecha: ${fFecha(o.factura.fecha)}<br>${o.factura.externa ? 'Fact. electrónica: ' + esc(o.factura.externa) + '<br>' : ''}Pedido: ${numPedido(o)}</div></div>
+    <div class="hd"><div style="display:flex;align-items:center;gap:10px">${logoDoc(52)}<div>${nombreDoc(24)}<div>Remisión de despacho</div></div></div><div style="text-align:right"><b>${o.factura.num}</b><br>Fecha: ${fFecha(o.factura.fecha)}<br>${o.factura.externa ? 'Fact. electrónica: ' + esc(o.factura.externa) + '<br>' : ''}Pedido: ${numPedido(o)}</div></div>
     <p><b>Cliente:</b> ${esc(c.nombre)} · ${esc(c.contacto)} · Tel. ${esc(c.tel)}<br><b>Dirección:</b> ${esc(c.barrio)}, ${esc(c.municipio)}<br><b>Vendedor:</b> ${esc(V(o.vendedorId).nombre)} · <b>Pago:</b> ${o.pago === 'credito' ? 'Crédito, vence ' + fFecha(o.vence) : 'Contado'}</p>
     <table><thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Cant.</th><th style="text-align:right">Precio</th><th style="text-align:right">Subtotal</th></tr></thead><tbody>
     ${lineasDe(o).map(l => `<tr><td>${esc(P(l.pid).sku)}</td><td>${esc(P(l.pid).nombre)}</td><td style="text-align:right">${fmtCant(P(l.pid), l.cant)}</td><td style="text-align:right">${precioDoc(P(l.pid), l)}</td><td style="text-align:right">${fmt(l.cant * l.precio)}</td></tr>`).join('')}</tbody></table>
@@ -1308,22 +1309,22 @@ function imprimirVenta(id) {
     <table style="width:100%;border:0;margin-bottom:8px"><tr>
       <td style="border:0;vertical-align:top;width:62%">
         <div style="display:flex;align-items:center;gap:10px">
-          ${e.logo ? logoDoc(72) : `<div style="width:64px;height:64px;border-radius:14px;background:#5b2350;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px">${esc(logo)}</div>`}
-          <div><div style="font-size:26px;font-weight:800;color:#5b2350;line-height:1.05">${esc(EMPRESA)}</div>${e.lema ? `<div style="font-size:11px;color:#b07d1f;font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-top:2px">${esc(e.lema)}</div>` : ''}</div>
+          ${e.logo ? logoDoc(72) : `<div style="width:64px;height:64px;border-radius:14px;background:${MARCA1};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px">${esc(logo)}</div>`}
+          <div>${nombreDoc(32)}${e.lema ? `<div style="font-size:11px;color:${MARCA1};font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-top:4px">${esc(e.lema)}</div>` : ''}</div>
         </div>
         <div style="margin-top:6px;font-size:11px;line-height:1.4">${e.titular ? '<b>' + esc(e.titular) + '</b><br>' : ''}${e.doc ? esc(e.doc) + '<br>' : ''}${[e.dir, e.tel ? 'Tel. ' + e.tel : ''].filter(Boolean).map(esc).join(' · ')}</div>
       </td>
       <td style="border:0;vertical-align:top;text-align:right">
-        <div style="display:inline-block;${B};border-radius:8px;padding:8px 12px;text-align:center">
+        <div style="display:inline-block;${B};border-color:${MARCA1};border-radius:8px;padding:8px 12px;text-align:center">
           <div style="font-size:11px;letter-spacing:.5px">DOCUMENTO DE VENTA No.</div>
-          <div style="font-size:20px;font-weight:800">${o.factura.num}</div>
+          <div style="font-size:20px;font-weight:800;color:${MARCA2}">${o.factura.num}</div>
         </div>
       </td></tr></table>
     <table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr>
       ${cel('Cliente', `<b>${esc(c.nombre)}</b>`)}${cel('Fecha', fFecha(o.factura.fecha))}${cel('Forma de pago', cred ? 'Crédito ' + (c.plazo || '') + ' días' : 'Contado')}</tr><tr>
       ${cel('Contacto · Teléfono', `${esc(c.contacto)} · ${esc(c.tel)}`)}${cel('Vencimiento', cred ? fFecha(o.vence) : '—')}${cel('Pedido', numPedido(o))}</tr><tr>
       ${cel('Dirección', `${esc(c.barrio)}, ${esc(c.municipio)}`)}${cel('Vendedor', esc(V(o.vendedorId).nombre))}${cel('Referencia DIAN', esc(o.factura.externa || '—'))}</tr></table>
-    <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#eee">
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#E3F0F0">
       <th style="${B};padding:5px;width:26px">#</th><th style="${B};padding:5px">Ref.</th><th style="${B};padding:5px">Detalle</th><th style="${B};padding:5px;text-align:right">Cant.</th><th style="${B};padding:5px;text-align:right">Vr. unit</th><th style="${B};padding:5px;text-align:right">Vr. total</th></tr></thead><tbody>
       ${ls.map((l, i) => `<tr><td style="${B};padding:4px;text-align:center">${i + 1}</td><td style="${B};padding:4px">${esc(P(l.pid).sku)}</td><td style="${B};padding:4px">${esc(P(l.pid).nombre)}</td><td style="${B};padding:4px;text-align:right">${fmtCant(P(l.pid), l.cant)}</td><td style="${B};padding:4px;text-align:right">${precioDoc(P(l.pid), l)}</td><td style="${B};padding:4px;text-align:right">${fmt(l.cant * l.precio)}</td></tr>`).join('')}
     </tbody></table>
@@ -1370,7 +1371,7 @@ function imprimirCobro(id) {
   const ciudad = ((e.dir || '').split(',').pop() || '').trim() || 'Quibdó';
   $('print').innerHTML = `<div class="doc" style="-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12.5px;line-height:1.45">
     <table style="width:100%;border:0;margin-bottom:6px"><tr>
-      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}<div style="font-size:20px;font-weight:800;color:#5b2350">${esc(EMPRESA)}</div></td>
+      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}${nombreDoc(24)}</td>
       <td style="border:0;vertical-align:top;text-align:right"><div style="display:inline-block;${B};border-radius:8px;padding:8px 12px;text-align:center">
         <div style="font-size:11px;letter-spacing:.5px">CUENTA DE COBRO No.</div><div style="font-size:20px;font-weight:800">${o.factura.num}</div></div></td></tr></table>
     <p style="margin:10px 0">${esc(ciudad)}, ${fLarga(o.factura.fecha)}</p>
@@ -2154,7 +2155,7 @@ function enviarOC(id) {
 function imprimirOC(id) {
   const o = DB.ordenes[id], t = ocTotales(o.lineas || [], o.descPie), pv = provPorNombre(o.proveedor), e = DB.config.empresa || {};
   $('print').innerHTML = `<div class="doc">
-    <div class="hd"><div style="display:flex;align-items:center;gap:10px">${logoDoc(52)}<div><h1>${esc(EMPRESA)}</h1><div>${esc(e.doc || '')}${e.tel ? ' · Tel. ' + esc(e.tel) : ''}${e.dir ? '<br>' + esc(e.dir) : ''}</div></div></div><div style="text-align:right"><b style="font-size:16px">ORDEN DE COMPRA</b><br><b>${o.id}</b><br>Fecha: ${fFecha(o.fecha)}</div></div>
+    <div class="hd"><div style="display:flex;align-items:center;gap:10px">${logoDoc(52)}<div>${nombreDoc(24)}<div>${esc(e.doc || '')}${e.tel ? ' · Tel. ' + esc(e.tel) : ''}${e.dir ? '<br>' + esc(e.dir) : ''}</div></div></div><div style="text-align:right"><b style="font-size:16px">ORDEN DE COMPRA</b><br><b>${o.id}</b><br>Fecha: ${fFecha(o.fecha)}</div></div>
     <p><b>Proveedor:</b> ${esc(o.proveedor)}${pv && pv.nit ? ' · NIT ' + esc(pv.nit) : ''}${pv && pv.contacto ? '<br><b>Contacto:</b> ' + esc(pv.contacto) : ''}${pv && pv.telefono ? ' · Tel. ' + esc(pv.telefono) : ''}${pv && pv.ciudad ? ' · ' + esc(pv.ciudad) : ''}</p>
     <table><thead><tr><th>#</th><th>Código</th><th>Producto</th><th style="text-align:right">Cantidad</th><th style="text-align:right">Costo unit.</th><th style="text-align:right">Desc.</th><th style="text-align:right">Subtotal</th></tr></thead><tbody>
     ${(o.lineas || []).map((l, i) => { const p = P(l.pid) || { nombre: l.pid, sku: '' }; return `<tr><td>${i + 1}</td><td>${esc(p.sku)}</td><td>${esc(p.nombre)}</td><td style="text-align:right">${cantLarga(p, l.cant)}${factorDe(p) > 1 ? `<br><small>${l.cant} und</small>` : ''}</td><td style="text-align:right">${fmtC(l.costo)}</td><td style="text-align:right">${l.desc ? l.desc + '%' : ''}</td><td style="text-align:right">${fmt(l.cant * l.costo * (1 - (+l.desc || 0) / 100))}</td></tr>`; }).join('')}</tbody></table>
@@ -2596,7 +2597,7 @@ function imprimirDevolucion(id, did) {
   const ls = (d.lineas || []).filter(Boolean), num = o.factura ? o.factura.num : numPedido(o);
   $('print').innerHTML = `<div class="doc" style="-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12.5px;line-height:1.45">
     <table style="width:100%;border:0;margin-bottom:6px"><tr>
-      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}<div style="font-size:20px;font-weight:800;color:#5b2350">${esc(EMPRESA)}</div>${e.doc ? `<div>${esc(e.doc)}${e.tel ? ' · Tel. ' + esc(e.tel) : ''}</div>` : ''}</td>
+      <td style="border:0;vertical-align:top">${e.logo ? logoDoc(60) : ''}${nombreDoc(24)}${e.doc ? `<div>${esc(e.doc)}${e.tel ? ' · Tel. ' + esc(e.tel) : ''}</div>` : ''}</td>
       <td style="border:0;vertical-align:top;text-align:right"><div style="display:inline-block;${B};border-radius:8px;padding:8px 12px;text-align:center">
         <div style="font-size:11px;letter-spacing:.5px">NOTA DE DEVOLUCIÓN No.</div><div style="font-size:20px;font-weight:800">${d.id}</div></div></td></tr></table>
     <p style="margin:10px 0 2px">Fecha: <b>${fFecha(d.fecha)}</b> · Factura: <b>${esc(num)}</b>${o.factura && o.factura.externa ? ' · Fact. electrónica: <b>' + esc(o.factura.externa) + '</b>' : ''}</p>
@@ -2828,7 +2829,7 @@ function waComision(vid) { window.open('https://wa.me/?text=' + encodeURICompone
 function imprimirComision(vid) {
   const mes = INF.mes, v = V(vid), cm = comisionVendedor(vid, mes), d = detalleComision(vid, mes), pago = comisionPagada(vid, mes);
   $('print').innerHTML = `<div class="doc">
-    <div class="hd"><div><h1>${esc(EMPRESA)}</h1><div>Liquidación de comisión</div></div><div style="text-align:right"><b>${esc(v.nombre)}</b><br>${mesTxt(mes)}</div></div>
+    <div class="hd"><div>${nombreDoc(24)}<div>Liquidación de comisión</div></div><div style="text-align:right"><b>${esc(v.nombre)}</b><br>${mesTxt(mes)}</div></div>
     <table><tbody><tr><td>Ventas del mes (${d.facturas.length} facturas)</td><td style="text-align:right">${fmt(cm.venta)}</td></tr>
       <tr><td>Recaudo del mes (${d.recaudos.length} pagos)</td><td style="text-align:right">${fmt(cm.recaudo)}</td></tr>
       <tr><td>Base de la comisión</td><td style="text-align:right">${cm.baseTxt}</td></tr>
@@ -2935,6 +2936,9 @@ async function subirLogo(input) {
   catch (e) { toast(e.message || 'No se pudo leer la imagen'); }
 }
 function quitarLogo() { if (!confirm('¿Quitar el logo?')) return; guardar({ 'config/empresa/logo': null }); aplicarMarca(); render(); }
+// Colores del logo (carrito turquesa + coral). El nombre se parte en la segunda mayúscula: Surti | Elena
+const MARCA1 = '#0F5E63', MARCA2 = '#E4572E';
+const nombreDoc = (px) => { const m = String(EMPRESA).match(/^(\S+?)([A-ZÁÉÍÓÚÑ]\S*)$/); return `<div style="font-family:'Baloo 2',Arial,sans-serif;font-size:${px}px;font-weight:800;line-height:1">${m ? `<span style="color:${MARCA1}">${esc(m[1])}</span><span style="color:${MARCA2}">${esc(m[2])}</span>` : `<span style="color:${MARCA1}">${esc(EMPRESA)}</span>`}</div>`; };
 const logoDoc = (px) => { const e = DB.config.empresa || {}; return e.logo ? `<img src="${e.logo}" style="width:${px}px;height:${px}px;object-fit:contain">` : ''; };
 function guardarEmpresa() {
   const e = { nombre: $('cfEN').value.trim(), iniciales: $('cfEI').value.trim().toUpperCase(), lema: $('cfEL').value.trim(), doc: $('cfED').value.trim(), tel: $('cfET').value.trim(), dir: $('cfEA').value.trim(), titular: $('cfETit').value.trim() };
