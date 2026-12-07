@@ -898,8 +898,16 @@ function vAprobar() {
   NUEVOS.clear();
 }
 let REV = null;
-function revisar(id) {
+// Stock con el que se puede contar en el modal: al editar una factura, lo que ya tiene facturado vuelve a estar disponible
+const revDisp = pid => (P(pid) ? P(pid).stock : 0) + (REV && REV.edit ? (REV.orig[pid] || 0) : 0);
+function revisar(id, edit) {
   const o = PED(id);
+  if (edit) {   // ✏️ Editar una factura ya aprobada (facturada, en ruta o entregada)
+    if (!o || !o.factura || !VALIDOS.includes(o.estado)) return toast('Esta factura ya no se puede editar');
+    const orig = {}; lineasDe(o).forEach(l => orig[l.pid] = (orig[l.pid] || 0) + l.cant);
+    REV = { id, edit: true, orig, lineas: lineasDe(o).map(l => ({ ...l, pedido: l.cant })), desc: o.desc || 0, pago: o.pago, externa: o.factura.externa || '', rechazo: false, costoHoy: false };
+    return revRender();
+  }
   if (!o || o.estado !== 'por_aprobar') { toast('Este pedido ya no está por aprobar'); return render(); }
   REV = { id, lineas: lineasDe(o).map(l => { const cant = Math.min(l.cant, P(l.pid) ? P(l.pid).stock : 0); return { ...l, pedido: l.cant, cant, precio: cant === l.cant ? l.precio : precioPara(P(l.pid), cant, Object.fromEntries(lineasDe(o).map(x => [x.pid, Math.min(x.cant, P(x.pid) ? P(x.pid).stock : 0)]))) }; }), desc: o.desc || 0, pago: o.pago, externa: '', rechazo: false };
   revRender();
@@ -919,7 +927,9 @@ function revRender() {
   const o = PED(REV.id), c = C(o.clienteId), T = TODAY();
   const bruto = sum(REV.lineas, l => l.cant * l.precio), total = calcTotal(REV.lineas, REV.desc);
   const saldo = saldoCliente(c.id), venc = vencidasCliente(c.id), RP = rentPedido(REV.lineas, REV.desc);
-  openModal('Revisar pedido · ' + c.nombre, `
+  const ED = !!REV.edit, saldoOtros = ED ? saldo - saldoPedido(o) : saldo, pagoYa = ED ? pagado(o) : 0;
+  openModal(ED ? 'Editar factura ' + o.factura.num + ' · ' + c.nombre : 'Revisar pedido · ' + c.nombre, `
+    ${ED ? `<div class="alert warn">✏️ Estás corrigiendo una factura ya aprobada. Al guardar se ajusta el inventario por la diferencia, el total y el saldo del cliente. El número ${o.factura.num} no cambia y la versión anterior queda en el historial.</div>` : ''}
     <div class="row" style="margin-bottom:10px">${bEstado(o.estado)}<span class="small mut">${numPedido(o)} · ${esc(V(o.vendedorId).nombre)} · ${fFecha(o.fecha)} ${fHora(o.ts)}</span></div>
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
       <div class="kpi" style="padding:10px"><div class="l">Condición</div><div class="v" style="font-size:15px">${c.plazo ? 'Crédito ' + c.plazo + ' d' : 'Contado'}</div><div class="s">Cupo ${fmt(c.cupo)}</div></div>
@@ -929,8 +939,8 @@ function revRender() {
       ${kpiRentPed(RP)}
     </div>
     ${o.nota ? `<div class="alert info">📝 Nota del vendedor: ${esc(o.nota)}</div>` : ''}
-    <div class="tw rev"><table><thead><tr><th>Producto</th><th class="n">Pedido</th><th class="n">Stock</th><th class="n">A facturar</th><th class="n">Precio</th><th class="n">Subtotal</th><th class="n">Margen</th></tr></thead><tbody>
-      ${REV.lineas.map((l, i) => { const p = P(l.pid), mg = RP.porLinea[i]; return `<tr><td style="white-space:normal">${esc(p.nombre)}<div class="small mut">${esc(p.sku)}</div></td><td class="n">${fmtCant(p, l.pedido)}</td><td class="n"><span class="b ${p.stock >= l.pedido ? 'ok' : p.stock ? 'warn' : 'bad'}">${fmtCant(p, p.stock)}</span></td><td class="n"><input type="number" min="0" max="${p.stock}" value="${l.cant}" onchange="revCant(${i},this.value)">${factorDe(p) > 1 ? `<div class="small mut">und = ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n">${precioDoc(p, l)}${l.precio < p.precio ? '<div class="small" style="color:var(--ok)">x volumen</div>' : ''}</td><td class="n">${fmt(l.cant * l.precio)}</td><td class="n" style="font-weight:700;color:${colMargen(mg)}">${l.cant ? (mg != null ? mg.toFixed(0) + '%' : '<span class="small" style="color:var(--bad);font-weight:400">sin costo</span>') : '—'}</td></tr>`; }).join('')}
+    <div class="tw rev"><table><thead><tr><th>Producto</th><th class="n">${ED ? 'Facturado' : 'Pedido'}</th><th class="n">${ED ? 'Disponible' : 'Stock'}</th><th class="n">${ED ? 'Queda en' : 'A facturar'}</th><th class="n">Precio</th><th class="n">Subtotal</th><th class="n">Margen</th></tr></thead><tbody>
+      ${REV.lineas.map((l, i) => { const p = P(l.pid), mg = RP.porLinea[i]; return `<tr><td style="white-space:normal">${esc(p.nombre)}<div class="small mut">${esc(p.sku)}</div></td><td class="n">${fmtCant(p, l.pedido)}</td><td class="n">${(d => `<span class="b ${d >= l.pedido ? 'ok' : d ? 'warn' : 'bad'}">${fmtCant(p, d)}</span>`)(revDisp(l.pid))}</td><td class="n"><input type="number" min="0" max="${revDisp(l.pid)}" value="${l.cant}" onchange="revCant(${i},this.value)">${factorDe(p) > 1 ? `<div class="small mut">und = ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n">${precioDoc(p, l)}${l.precio < p.precio ? '<div class="small" style="color:var(--ok)">x volumen</div>' : ''}</td><td class="n">${fmt(l.cant * l.precio)}</td><td class="n" style="font-weight:700;color:${colMargen(mg)}">${l.cant ? (mg != null ? mg.toFixed(0) + '%' : '<span class="small" style="color:var(--bad);font-weight:400">sin costo</span>') : '—'}</td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="row" style="margin-top:8px;align-items:flex-end;flex-wrap:wrap">
       <label class="f grow" style="min-width:200px">Agregar producto<input id="revProd" list="dlProdRev" placeholder="Nombre o código…"></label>
@@ -941,26 +951,30 @@ function revRender() {
     <div class="row" style="margin-top:12px;align-items:flex-start;justify-content:space-between">
       <div class="fg" style="flex:1 1 300px">
         <label>Descuento<select onchange="REV.desc=+this.value;revRender()">${[0, 2, 3, 5, 8, 10].map(d => `<option value="${d}" ${REV.desc === d ? 'selected' : ''}>${d}%</option>`).join('')}</select></label>
-        <label>Forma de pago<select onchange="REV.pago=this.value;revRender()"><option value="contado" ${REV.pago === 'contado' ? 'selected' : ''}>Contado</option>${c.plazo ? `<option value="credito" ${REV.pago === 'credito' ? 'selected' : ''}>Crédito ${c.plazo} días</option>` : ''}</select></label>
+        <label>Forma de pago<select onchange="REV.pago=this.value;revRender()"><option value="contado" ${REV.pago === 'contado' ? 'selected' : ''}>Contado</option>${c.plazo || REV.pago === 'credito' ? `<option value="credito" ${REV.pago === 'credito' ? 'selected' : ''}>Crédito${c.plazo ? ' ' + c.plazo + ' días' : ''}</option>` : ''}</select></label>
         <label>N° factura electrónica DIAN (opcional)<input id="revExt" value="${esc(REV.externa)}" oninput="REV.externa=this.value" placeholder="Si la emites en otro software"></label>
       </div>
       <div style="flex:0 1 300px;min-width:240px">
         <div class="tot"><span>Subtotal</span><span>${fmt(bruto)}</span></div>
         ${REV.desc ? `<div class="tot"><span>Descuento ${REV.desc}%</span><span>−${fmt(bruto - total)}</span></div>` : ''}
-        <div class="tot big"><span>Total a facturar</span><span>${fmt(total)}</span></div>
-        ${total !== o.total ? `<div class="small mut" style="text-align:right">Pedido original ${fmt(o.total)}</div>` : ''}
+        <div class="tot big"><span>${ED ? 'Total corregido' : 'Total a facturar'}</span><span>${fmt(total)}</span></div>
+        ${total !== o.total ? `<div class="small mut" style="text-align:right">${ED ? 'Factura original' : 'Pedido original'} ${fmt(o.total)}${ED ? ' · diferencia ' + (total > o.total ? '+' : '−') + fmt(Math.abs(total - o.total)) : ''}</div>` : ''}
       </div>
     </div>
     ${REV.pago === 'credito' && venc.length ? `<div class="alert bad">El cliente tiene cartera vencida. Considera pasarlo a contado o rechazar hasta que pague.</div>` : ''}
-    ${REV.pago === 'credito' && saldo + total > c.cupo ? `<div class="alert warn">Con este pedido el saldo quedaría en ${fmt(saldo + total)} y el cupo es ${fmt(c.cupo)}.</div>` : ''}
-    ${REV.rechazo ? `<label class="f" style="margin-top:10px">Motivo del rechazo (lo verá el vendedor)<textarea id="revMot" placeholder="Ej: Cliente con cartera vencida, cobrar antes de despachar"></textarea></label>
+    ${REV.pago === 'credito' && saldoOtros + total > c.cupo ? `<div class="alert warn">Con este pedido el saldo quedaría en ${fmt(saldoOtros + total)} y el cupo es ${fmt(c.cupo)}.</div>` : ''}
+    ${ED && pagoYa ? `<div class="alert ${total < pagoYa ? 'bad' : 'info'}">Esta factura tiene abonos confirmados por ${fmt(pagoYa)}.${total < pagoYa ? ` Con el nuevo total el cliente queda con ${fmt(pagoYa - total)} a favor: devuélveselo o crúzalo con otra factura.` : ` Queda debiendo ${fmt(total - pagoYa)}.`}</div>` : ''}
+    ${ED && o.devoluciones ? '<div class="alert info">Esta factura ya tiene devoluciones: las cantidades de arriba son las que quedaron después de esas devoluciones.</div>' : ''}
+    ${ED ? `<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" style="width:auto" ${REV.costoHoy ? 'checked' : ''} onchange="REV.costoHoy=this.checked"> Recalcular la rentabilidad con el costo actual de los productos (úsalo si el costo estaba mal cuando se aprobó)</label>
+      <div class="mfoot"><button class="btn sec" onclick="verPedido('${o.id}')">Cancelar</button><button class="btn ok" id="btnFac" onclick="guardarEdicionFactura()">💾 Guardar corrección</button></div>` :
+    REV.rechazo ? `<label class="f" style="margin-top:10px">Motivo del rechazo (lo verá el vendedor)<textarea id="revMot" placeholder="Ej: Cliente con cartera vencida, cobrar antes de despachar"></textarea></label>
       <div class="mfoot"><button class="btn sec" onclick="REV.rechazo=false;revRender()">Volver</button><button class="btn bad" onclick="rechazar()">Confirmar rechazo</button></div>`
     : `<div class="mfoot"><button class="btn bad" onclick="REV.rechazo=true;revRender()">Rechazar</button><button class="btn sec" onclick="revGuardar()">💾 Guardar cambios</button><button class="btn sec" onclick="cotizacion()">📄 Cotización</button><button class="btn ok" id="btnFac" onclick="facturar()">✓ Aprobar y facturar</button></div>`}`, true);
   if (REV.rechazo) setTimeout(() => $('revMot') && $('revMot').focus(), 50);
 }
 const revCtx = () => { const X = {}; REV.lineas.forEach(l => X[l.pid] = (X[l.pid] || 0) + l.cant); return X; };
 function revCant(i, v) {
-  const l = REV.lineas[i], st = P(l.pid).stock; let n = Math.max(0, parseInt(v, 10) || 0);
+  const l = REV.lineas[i], st = revDisp(l.pid); let n = Math.max(0, parseInt(v, 10) || 0);
   if (n > st) { toast('Stock disponible: ' + st); n = st; }
   const orig0 = lineasDe(PED(REV.id))[i];
   l.cant = n; l.precio = n === l.pedido && orig0 && orig0.pid === l.pid ? orig0.precio : precioPara(P(l.pid), n, revCtx());
@@ -978,8 +992,34 @@ function revAdd() {
   const ya = REV.lineas.find(l => l.pid === p.id);
   if (ya) ya.cant += q; else REV.lineas.push({ pid: p.id, cant: q, pedido: 0, precio: p.precio });
   REV.lineas.forEach(l => { if (!l.pedido || l.cant !== l.pedido) l.precio = precioPara(P(l.pid), l.cant, revCtx()); });
-  if (q > p.stock) toast('Ojo: stock disponible ' + fmtCant(p, p.stock));
+  if (REV.lineas.find(l => l.pid === p.id).cant > revDisp(p.id)) toast('Ojo: stock disponible ' + fmtCant(p, revDisp(p.id)));
   revRender();
+}
+// Guarda la corrección de una factura ya aprobada: inventario por diferencia, total, saldo e historial de la versión anterior
+function guardarEdicionFactura() {
+  const o = PED(REV.id), c = C(o.clienteId);
+  if (!o || !o.factura || !VALIDOS.includes(o.estado)) { closeModal(); return toast('Esta factura ya no se puede editar'); }
+  REV.externa = $('revExt') ? $('revExt').value : REV.externa;
+  const ls = REV.lineas.filter(l => l.cant > 0);
+  if (!ls.length) return toast('La factura quedaría vacía. Si no va, anúlala.');
+  const nuevo = {}; ls.forEach(l => nuevo[l.pid] = (nuevo[l.pid] || 0) + l.cant);
+  const pids = [...new Set([...Object.keys(REV.orig), ...Object.keys(nuevo)])].filter(pid => P(pid));
+  for (const pid of pids) if ((nuevo[pid] || 0) - (REV.orig[pid] || 0) > P(pid).stock) return toast('Stock insuficiente de ' + P(pid).nombre);
+  const total = calcTotal(ls, REV.desc), pagoYa = pagado(o), viejas = lineasDe(o);
+  if (total < pagoYa && !confirm(`El nuevo total (${fmt(total)}) es menor que lo que ya abonó el cliente (${fmt(pagoYa)}). Quedará con ${fmt(pagoYa - total)} a favor. ¿Guardar igual?`)) return;
+  const mes = String(o.factura.fecha || o.fecha).slice(0, 7);
+  if (total !== o.total && comisionPagada(o.vendedorId, mes) && !confirm(`La comisión de ${V(o.vendedorId).nombre} de ${mesTxt(mes)} ya se pagó con el total anterior. La corrección cambia lo que le correspondía. ¿Guardar igual?`)) return;
+  const costoDe = pid => { if (REV.costoHoy) return P(pid).costo || 0; const v = viejas.find(x => x.pid === pid); return v && v.costo != null ? v.costo : (P(pid).costo || 0); };
+  const now = Date.now(), upd = {
+    [`pedidos/${o.id}/lineas`]: ls.map(l => ({ pid: l.pid, cant: l.cant, precio: l.precio, costo: costoDe(l.pid) })),
+    [`pedidos/${o.id}/desc`]: REV.desc, [`pedidos/${o.id}/pago`]: REV.pago, [`pedidos/${o.id}/total`]: total,
+    [`pedidos/${o.id}/vence`]: REV.pago === o.pago ? o.vence : REV.pago === 'credito' ? addDays(o.factura.fecha, c.plazo || 8) : o.factura.fecha,
+    [`pedidos/${o.id}/factura/externa`]: REV.externa.trim(), [`pedidos/${o.id}/editadoTs`]: now,
+    [`pedidos/${o.id}/ediciones`]: [...(o.ediciones || []), { ts: now, total: o.total, desc: o.desc || 0, pago: o.pago, lineas: viejas.map(l => ({ pid: l.pid, cant: l.cant, precio: l.precio })) }].slice(-10)
+  };
+  pids.forEach(pid => { const d = (nuevo[pid] || 0) - (REV.orig[pid] || 0); if (d) upd[`productos/${pid}/stock`] = P(pid).stock - d; });
+  guardar(upd); render(); verPedido(o.id);
+  toast('✅ Factura ' + o.factura.num + ' corregida' + (total !== o.total ? ' · nuevo total ' + fmt(total) : ''));
 }
 // Guarda los cambios y el pedido sigue "Por aprobar" (para cotizar o esperar la respuesta del cliente)
 function revGuardar(silencioso) {
@@ -1244,10 +1284,12 @@ function verPedido(id, recienFacturado, recienDespachado) {
       ${o.pago === 'credito' && VALIDOS.includes(o.estado) ? `<div class="tot"><span>Abonado</span><span>${fmt(pagado(o))}</span></div>${reportado(o) ? `<div class="tot" style="color:var(--warn)"><span>Reportado por confirmar</span><span>${fmt(reportado(o))}</span></div>` : ''}<div class="tot" style="font-weight:700;color:${saldo ? 'var(--bad)' : 'var(--ok)'}"><span>Saldo</span><span>${saldo ? fmt(saldo) : 'Pagado ✓'}</span></div>` : ''}
     </div>
     ${abonos(o).length ? `<h3 style="margin-top:14px">Abonos</h3><div class="list">${abonos(o).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(a => `<div class="it"><span class="b ${a.confirmado ? 'ok' : 'warn'}">${a.confirmado ? 'Confirmado' : 'Por confirmar'}</span><div class="x"><b>${fmt(a.valor)} · ${a.medio}</b><span class="small mut">${fFecha(a.fecha)}${a.reportadoPor ? ' · reportó ' + esc(V(a.reportadoPor).nombre) : ''}</span></div>${a.confirmado && o.estado !== 'anulado' ? `<button class="btn sm sec" onclick="reversarAbono('${o.id}','${a.id}')">Reversar</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${o.ediciones && o.ediciones.length ? `<div class="small mut" style="margin-top:10px">✏️ Factura corregida ${o.ediciones.length === 1 ? '1 vez' : o.ediciones.length + ' veces'} · última ${fFecha(iso(new Date(o.editadoTs)))} ${fHora(o.editadoTs)} · antes: ${o.ediciones.map(e => fmt(e.total)).join(' → ')} → ahora ${fmt(o.total)}</div>` : ''}
     ${o.devoluciones ? `<h3 style="margin-top:14px">Devoluciones</h3><div class="list">${vals(o.devoluciones).sort((a, b) => a.ts - b.ts).map(d => `<div class="it"><span class="b bad">${d.id}</span><div class="x"><b>−${fmt(d.valor)} · ${esc(d.motivo)}</b><span class="small mut">${fFecha(d.fecha)} · ${(d.lineas || []).filter(Boolean).map(l => l.cant + ' × ' + esc(P(l.pid) ? P(l.pid).nombre : l.pid) + (l.stock ? '' : ' (no volvió al inventario)')).join(', ')}${d.reembolso ? ' · se le devolvió ' + fmt(d.reembolso) + (d.cuenta ? ' de ' + esc(d.cuenta) : '') : ''}</span></div><button class="btn sm sec" onclick="imprimirDevolucion('${o.id}','${d.id}')">🖨 Nota</button></div>`).join('')}</div>` : ''}
     <div class="mfoot">
       ${!['anulado', 'rechazado', 'por_aprobar'].includes(o.estado) ? `<button class="btn bad" onclick="estado('${o.id}','anulado')">Anular</button>` : ''}
       ${o.factura && o.estado !== 'anulado' ? `<button class="btn" onclick="vistaPrevia('${o.id}','cobro')">👁 Vista previa</button><button class="btn sec" onclick="imprimirVenta('${o.id}')">🖨 Documento de venta</button><button class="btn sec" onclick="imprimirCobro('${o.id}')">🖨 Cuenta de cobro</button><button class="btn sec" onclick="imprimir('${o.id}')">🖨 Remisión</button>` : ''}
+      ${o.factura && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="revisar('${o.id}',true)">✏️ Editar factura</button>` : ''}
       ${(o.factura || o.canal === 'puesto') && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="formDevolucion('${o.id}')">↩️ Devolución</button>` : ''}
       ${saldo ? `<button class="btn acc" onclick="formAbono('${o.id}')">Registrar abono</button>` : ''}
       ${c.tel ? `<a class="btn wa" target="_blank" href="${waLink(c.tel, textoPedido(o))}">WhatsApp al cliente</a>` : ''}
@@ -1399,7 +1441,7 @@ function imprimirCobro(id) {
 const FC = { q: '', mun: '', est: '', ven: '' };
 function vClientes() {
   $('app').innerHTML = `
-  <div class="row between"><h2>Clientes</h2><div class="row"><button class="btn sec" onclick="importarClientes()">⬆ Importar desde Excel</button><button class="btn" onclick="formCliente()">+ Nuevo cliente</button></div></div>
+  <div class="row between"><h2>Clientes</h2><div class="row"><button class="btn sec" onclick="exportarTelefonos()">📇 Exportar teléfonos</button><button class="btn sec" onclick="importarClientes()">⬆ Importar desde Excel</button><button class="btn" onclick="formCliente()">+ Nuevo cliente</button></div></div>
   <div class="row" style="margin-bottom:12px">
     <input class="grow" placeholder="Buscar por nombre, contacto o teléfono…" value="${esc(FC.q)}" oninput="FC.q=this.value;tablaClientes()">
     <select style="width:auto" onchange="FC.mun=this.value;tablaClientes()"><option value="">Todos los municipios</option>${MUNICIPIOS.map(m => `<option ${FC.mun === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
@@ -1485,6 +1527,47 @@ function guardarCliente(cid, prId) {
 // Encabezados reconocidos: NIT, Cliente (persona), Nombre Comercial (negocio), Dirección, Barrio, Teléfono/Celular, Municipio, Tipo.
 // El negocio = Nombre Comercial; si está vacío, el nombre del cliente. No se repiten clientes con el mismo NIT o nombre.
 let IMPC = null;
+// ── Exportar teléfonos de clientes (respeta los filtros de la lista) ──
+// Formato "Google Contactos": se importa en contacts.google.com y los números quedan en el celular
+// con la etiqueta SurtiElena, listos para la lista de difusión de WhatsApp. "Excel" trae todas las columnas.
+const telCO = t => { const d = String(t || '').replace(/\D/g, '').replace(/^57(?=3\d{9}$)/, ''); return /^3\d{9}$/.test(d) ? d : ''; };
+function filasExportar(conPros) {
+  const q = FC.q.toLowerCase().trim(), vistos = new Set(), out = [];
+  clientes().filter(c => c.id !== 'PUESTO' && (!q || (c.nombre + ' ' + c.contacto + ' ' + c.tel).toLowerCase().includes(q)) && (!FC.mun || c.municipio === FC.mun) && (!FC.est || estadoCliente(c).k === FC.est) && (!FC.ven || c.vendedorId === FC.ven))
+    .forEach(c => out.push({ origen: 'Cliente', nombre: c.nombre, contacto: c.contacto || '', tel: telCO(c.tel), telOrig: c.tel || '', tipo: c.tipo || '', municipio: c.municipio || '', barrio: c.barrio || '', vendedor: V(c.vendedorId).nombre }));
+  if (conPros) vals(DB.prospectos).filter(p => !FC.ven || p.vendedorId === FC.ven)
+    .forEach(p => out.push({ origen: 'Prospecto', nombre: p.nombre, contacto: p.contacto || '', tel: telCO(p.tel), telOrig: p.tel || '', tipo: p.tipo || '', municipio: p.municipio || '', barrio: '', vendedor: V(p.vendedorId).nombre }));
+  return out.filter(r => { if (!r.tel || vistos.has(r.tel)) return false; vistos.add(r.tel); return true; });
+}
+function exportarTelefonos() {
+  const n = (pr) => filasExportar(pr).length, sinTel = clientes().filter(c => c.id !== 'PUESTO' && !telCO(c.tel)).length;
+  openModal('Exportar teléfonos', `
+    <p class="small mut" style="margin-top:0">Se exportan los clientes que ves en la lista (con los filtros que tengas puestos). Los números repetidos o que no son celulares colombianos (10 dígitos, empiezan por 3) se omiten.</p>
+    <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="exPros" style="width:auto" onchange="$('exN').textContent = filasExportar(this.checked).length">Incluir prospectos</label>
+    <p style="margin:10px 0"><b id="exN">${n(false)}</b> números para exportar${sinTel ? ` · <span class="mut">${sinTel} clientes sin celular válido</span>` : ''}</p>
+    <div class="small mut">📇 <b>Google Contactos</b>: impórtalo en contacts.google.com › Importar. Los números aparecen en tu celular con la etiqueta <b>SurtiElena</b> y ya puedes armar la lista de difusión en WhatsApp.<br>📊 <b>Excel</b>: todas las columnas (cliente, contacto, municipio, barrio, vendedor).</div>
+    <div class="mfoot"><button class="btn sec" onclick="descargarTelefonos('excel')">📊 Excel</button><button class="btn" onclick="descargarTelefonos('google')">📇 Google Contactos</button></div>`);
+}
+function descargarTelefonos(fmtX) {
+  const rows = filasExportar($('exPros') && $('exPros').checked);
+  if (!rows.length) return toast('No hay números para exportar con estos filtros');
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  let csv, nombre;
+  if (fmtX === 'google') {
+    csv = ['Name,Organization Name,Phone 1 - Type,Phone 1 - Value,Labels,Notes'].concat(rows.map(r => [
+      (r.contacto ? r.contacto + ' - ' : '') + r.nombre, r.nombre, 'Mobile', '+57 ' + r.tel, 'SurtiElena ::: * myContacts',
+      [r.origen, r.tipo, r.barrio, r.municipio, 'Vendedor: ' + r.vendedor].filter(Boolean).join(' · ')].map(q).join(','))).join('\r\n');
+    nombre = 'SurtiElena_contactos_google.csv';
+  } else {
+    csv = ['Tipo registro;Cliente;Contacto;Celular;WhatsApp;Tipo;Municipio;Barrio;Vendedor'].concat(rows.map(r => [
+      r.origen, r.nombre, r.contacto, r.tel, 'https://wa.me/57' + r.tel, r.tipo, r.municipio, r.barrio, r.vendedor].map(q).join(';'))).join('\r\n');
+    nombre = 'SurtiElena_telefonos_clientes.csv';
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast('✅ ' + rows.length + ' números exportados'); closeModal();
+}
 function importarClientes() {
   if (!vendedores().length) return toast('Crea primero un vendedor en Equipo y ajustes');
   IMPC = { filas: [] };
@@ -1829,11 +1912,12 @@ function entradaMercancia(cid) {
       <label id="enFPagL">Flete<select id="enFPag" onchange="enPagoUI()"><option value="ya">Pagado ahora (sale de la cuenta)</option><option value="pend">Queda por pagar</option></select></label>
     </div>
     <div class="row" style="margin-top:12px;align-items:flex-end">
-      <label class="f grow">Producto<input id="enProd" list="dlProd2" placeholder="Nombre o código…" onchange="const p=pFind(this.value.trim());if(p)$('enCos').value=p.costo?String(p.costo).replace('.', ','):''"></label>
-      <label class="f" style="width:90px">Cant.<input id="enCant" type="number" min="1" value="24"></label>
-      <label class="f" style="width:120px">Costo unit.<input id="enCos" type="text" inputmode="decimal" placeholder="Ej: 7298,93"></label>
+      <label class="f grow">Producto<input id="enProd" list="dlProd2" placeholder="Nombre o código…" onchange="enProdSel(this.value)"></label>
+      <label class="f" style="width:110px"><span id="enCantL">Cant.</span><input id="enCant" type="number" min="1" value="24"></label>
+      <label class="f" style="width:130px"><span id="enCosL">Costo unit.</span><input id="enCos" type="text" inputmode="decimal" placeholder="Ej: 7298,93"></label>
       <button class="btn acc" onclick="enAdd()">Agregar</button>
     </div>
+    <div id="enPres" class="small" style="margin-top:4px;color:var(--info,#2563eb)"></div>
     ${npPanel('en', 'la entrada', 'El costo lo toma de esta factura.')}
     <datalist id="dlProd2">${productos().map(p => `<option value="${esc(p.sku + ' · ' + p.nombre)}">Stock ${fmtCant(p, p.stock)} · mín ${p.min}</option>`).join('')}</datalist>
     <div id="enBody" style="margin-top:12px"></div>`, true);
@@ -1927,16 +2011,26 @@ function npCrear(px) {
   toast('✅ Producto ' + sku + ' creado · pon cantidad y costo y dale Agregar');
 }
 const enNuevoProd = () => npToggle('en'), enCrearProd = () => npCrear('en');
+// Productos por presentación (tira, caja, display…): la entrada se escribe en esa presentación
+// (cantidad de tiras y costo de cada tira) y se guarda por unidad, que es como se maneja el inventario.
+function enProdSel(v) {
+  const p = pFind(String(v || '').trim()), { f, ab } = p ? presDe(p) : { f: 1, ab: 'und' };
+  $('enCantL').textContent = f > 1 ? 'Cant. (' + ab + ')' : 'Cant.';
+  $('enCosL').textContent = f > 1 ? 'Costo por ' + ab : 'Costo unit.';
+  if (p) $('enCos').value = p.costo ? String(r2(p.costo * f)).replace('.', ',') : '';
+  $('enPres').innerHTML = p && f > 1 ? `📦 <b>${esc(p.nombre)}</b> se maneja por <b>${ab}</b> de ${f} und: escribe la cantidad en ${ab} y el costo de <b>cada ${ab}</b> según la factura.` : '';
+}
 function enAdd() {
   const p = pFind($('enProd').value.trim()), cant = parseInt($('enCant').value, 10), costo = numIn($('enCos').value);
   if (!p) return toast('Selecciona un producto de la lista');
   if (!(cant > 0) || !(costo > 0)) return toast('Cantidad y costo deben ser mayores a 0');
-  ENT.lineas.push({ pid: p.id, cant, costo }); $('enProd').value = ''; $('enCos').value = ''; $('enProd').focus(); enRender();
+  const f = factorDe(p);
+  ENT.lineas.push({ pid: p.id, cant: cant * f, costo: r2(costo / f) }); $('enProd').value = ''; $('enCos').value = ''; enProdSel(''); $('enProd').focus(); enRender();
 }
 function enRender() {
   const LC = enCostos(), flete = enFlete(), base = sum(ENT.lineas, l => l.cant * l.costo), AGR = aggCompra(LC);
   enPagoUI();
-  $('enBody').innerHTML = `<div class="tw"><table><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Costo factura</th>${flete ? '<th class="n">+ Flete c/u</th><th class="n">Costo final</th>' : ''}<th class="n">Subtotal</th><th></th></tr></thead><tbody>${LC.map((l, i) => { const p = P(l.pid); return `<tr><td style="white-space:normal">${esc(p.nombre)}${(() => { const np = ENT.edit ? l.final : costoPromedio(p.stock, p.costo, AGR[l.pid].q, AGR[l.pid].v); return np !== p.costo ? `<div class="small" style="color:var(--warn)">${ENT.edit ? 'Costo anterior ' + fmt(p.costo) : `Costo hoy ${fmt(p.costo)} (${p.stock} und) → queda en ${fmt(np)} (promedio)`} · margen ${p.precio ? ((p.precio - np) / p.precio * 100).toFixed(0) : 0}%</div>` : ''; })()}</td><td class="n"><input type="number" min="1" value="${l.cant}" style="width:70px;text-align:right" onchange="ENT.lineas[${i}].cant=Math.max(1,parseInt(this.value,10)||1);setTimeout(enRender)">${factorDe(p) > 1 ? `<div class="small mut">= ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n"><input type="text" inputmode="decimal" value="${String(l.costo).replace('.', ',')}" style="width:100px;text-align:right" onchange="const v=numIn(this.value);if(v>0)ENT.lineas[${i}].costo=v;setTimeout(enRender)"></td>${flete ? `<td class="n">${fmtC(l.fleteU)}</td><td class="n"><b>${fmtC(l.final)}</b></td>` : ''}<td class="n">${fmt(l.sub)}</td><td><button class="btn sm sec" onclick="ENT.lineas.splice(${i},1);enRender()">✕</button></td></tr>`; }).join('') || `<tr><td colspan="${flete ? 7 : 5}" class="mut">Agrega los productos de la factura del proveedor.</td></tr>`}</tbody></table></div>
+  $('enBody').innerHTML = `<div class="tw"><table><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Costo factura</th>${flete ? '<th class="n">+ Flete c/u</th><th class="n">Costo final</th>' : ''}<th class="n">Subtotal</th><th></th></tr></thead><tbody>${LC.map((l, i) => { const p = P(l.pid); return `<tr><td style="white-space:normal">${esc(p.nombre)}${(() => { const np = ENT.edit ? l.final : costoPromedio(p.stock, p.costo, AGR[l.pid].q, AGR[l.pid].v); return np !== p.costo ? `<div class="small" style="color:var(--warn)">${ENT.edit ? 'Costo anterior ' + fmt(p.costo) : `Costo hoy ${fmt(p.costo)} (${p.stock} und) → queda en ${fmt(np)} (promedio)`} · margen ${p.precio ? ((p.precio - np) / p.precio * 100).toFixed(0) : 0}%</div>` : ''; })()}</td><td class="n"><input type="number" min="1" value="${l.cant}" style="width:70px;text-align:right" onchange="ENT.lineas[${i}].cant=Math.max(1,parseInt(this.value,10)||1);setTimeout(enRender)">${factorDe(p) > 1 ? `<div class="small mut">= ${fmtCant(p, l.cant)}</div>` : ''}</td><td class="n"><input type="text" inputmode="decimal" value="${String(l.costo).replace('.', ',')}" style="width:100px;text-align:right" onchange="const v=numIn(this.value);if(v>0)ENT.lineas[${i}].costo=v;setTimeout(enRender)">${factorDe(p) > 1 ? `<div class="small mut">por und · ${fmt(l.costo * factorDe(p))}/${presDe(p).ab}</div>` : ''}${p.precio && l.final > p.precio ? `<div class="small" style="color:var(--bad);white-space:normal;max-width:180px">⚠ Cuesta más que el precio de venta (${fmt(p.precio)}/und)${factorDe(p) > 1 ? '. ¿Pusiste el costo de la ' + presDe(p).ab + ' como costo por unidad?' : ''}</div>` : ''}</td>${flete ? `<td class="n">${fmtC(l.fleteU)}</td><td class="n"><b>${fmtC(l.final)}</b></td>` : ''}<td class="n">${fmt(l.sub)}</td><td><button class="btn sm sec" onclick="ENT.lineas.splice(${i},1);enRender()">✕</button></td></tr>`; }).join('') || `<tr><td colspan="${flete ? 7 : 5}" class="mut">Agrega los productos de la factura del proveedor.</td></tr>`}</tbody></table></div>
   ${flete ? `<div class="tot" style="max-width:300px;margin-left:auto"><span>Mercancía</span><span>${fmt(base)}</span></div><div class="tot" style="max-width:300px;margin-left:auto"><span>Flete</span><span>${fmt(flete)}</span></div>` : ''}
   <div class="tot big" style="max-width:300px;margin-left:auto"><span>Total compra</span><span>${fmt(base + flete)}</span></div>
   <div class="mfoot"><button class="btn sec" onclick="closeModal()">Cancelar</button><button class="btn" id="btnEnt" onclick="guardarEntrada()">${ENT.edit ? 'Guardar cambios' : 'Guardar entrada'}</button></div>`;
