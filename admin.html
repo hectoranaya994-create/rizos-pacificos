@@ -1207,12 +1207,25 @@ function tablaPedidos() {
     .sort((a, b) => b.ts - a.ts).slice(0, 200);
   $('tbPed').innerHTML = rows.map(o => { const c = C(o.clienteId); return `<tr class="clk" onclick="${o.estado === 'por_aprobar' ? `revisar('${o.id}')` : `verPedido('${o.id}')`}"><td><b>${o.factura ? o.factura.num : '—'}</b><div class="small mut">${numPedido(o)}</div></td><td>${fFecha(o.fecha)}</td><td>${esc(c.nombre)}<div class="small mut">${esc(c.municipio)}</div></td><td>${esc(V(o.vendedorId).nombre)}</td><td>${bEstado(o.estado)}</td><td>${o.pago === 'credito' ? 'Crédito' : 'Contado'}</td><td class="n"><b>${fmt(o.total)}</b></td><td onclick="event.stopPropagation()">${o.estado === 'facturado' ? `<button class="btn sm acc" onclick="estado('${o.id}','despachado')">Despachar</button>` : o.estado === 'despachado' ? `<button class="btn sm ok" onclick="estado('${o.id}','entregado')">Entregado</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="mut">No hay registros en esta vista.</td></tr>';
 }
+// ↩️ Reactivar una factura anulada por error: vuelve al estado que tenía y descuenta otra vez el inventario
+function reactivarFactura(id) {
+  const o = PED(id);
+  if (!o || o.estado !== 'anulado' || !o.factura) return toast('Esta factura no se puede reactivar');
+  const antes = VALIDOS.includes(o.estadoAntes) ? o.estadoAntes : o.entregadoTs ? 'entregado' : o.despachadoTs ? 'despachado' : 'facturado';
+  const req = {}; lineasDe(o).forEach(l => req[l.pid] = (req[l.pid] || 0) + l.cant);
+  const falta = Object.keys(req).filter(pid => P(pid) && P(pid).stock < req[pid]);
+  if (falta.length) return alert('No se puede reactivar: ya no hay stock suficiente de ' + falta.map(pid => P(pid).nombre + ' (hay ' + fmtCant(P(pid), P(pid).stock) + ', necesita ' + fmtCant(P(pid), req[pid]) + ')').join(', ') + '. Haz una nueva venta.');
+  if (!confirm(`¿Reactivar la factura ${o.factura.num}? Vuelve a "${ESTADOS[antes][1]}" y se descuentan otra vez los productos del inventario.`)) return;
+  const upd = { [`pedidos/${id}/estado`]: antes, [`pedidos/${id}/reactivadaTs`]: Date.now(), [`pedidos/${id}/motivoAnulacion`]: o.motivo || null, [`pedidos/${id}/motivo`]: null, [`pedidos/${id}/estadoAntes`]: null };
+  for (const pid in req) if (P(pid)) upd[`productos/${pid}/stock`] = P(pid).stock - req[pid];
+  guardar(upd); render(); verPedido(id); toast('✅ Factura ' + o.factura.num + ' reactivada');
+}
 function estado(id, est) {
   const o = PED(id), upd = { [`pedidos/${id}/estado`]: est, [`pedidos/${id}/${est}Ts`]: Date.now() };
   if (est === 'anulado') {
     if (pagado(o) > 0) return toast('Tiene abonos confirmados: no se puede anular');
     const mot = prompt('Motivo de la anulación:'); if (!mot) return;
-    upd[`pedidos/${id}/motivo`] = mot;
+    upd[`pedidos/${id}/motivo`] = mot; upd[`pedidos/${id}/estadoAntes`] = o.estado;   // para poder reactivarla si fue un error
     if (VALIDOS.includes(o.estado)) { const dev = {}; lineasDe(o).forEach(l => dev[l.pid] = (dev[l.pid] || 0) + l.cant); for (const pid in dev) upd[`productos/${pid}/stock`] = P(pid).stock + dev[pid]; }
     abonos(o).filter(a => !a.confirmado).forEach(a => upd[`pedidos/${id}/abonos/${a.id}`] = null);
   }
@@ -1288,6 +1301,7 @@ function verPedido(id, recienFacturado, recienDespachado) {
     ${o.devoluciones ? `<h3 style="margin-top:14px">Devoluciones</h3><div class="list">${vals(o.devoluciones).sort((a, b) => a.ts - b.ts).map(d => `<div class="it"><span class="b bad">${d.id}</span><div class="x"><b>−${fmt(d.valor)} · ${esc(d.motivo)}</b><span class="small mut">${fFecha(d.fecha)} · ${(d.lineas || []).filter(Boolean).map(l => l.cant + ' × ' + esc(P(l.pid) ? P(l.pid).nombre : l.pid) + (l.stock ? '' : ' (no volvió al inventario)')).join(', ')}${d.reembolso ? ' · se le devolvió ' + fmt(d.reembolso) + (d.cuenta ? ' de ' + esc(d.cuenta) : '') : ''}</span></div><button class="btn sm sec" onclick="imprimirDevolucion('${o.id}','${d.id}')">🖨 Nota</button></div>`).join('')}</div>` : ''}
     <div class="mfoot">
       ${!['anulado', 'rechazado', 'por_aprobar'].includes(o.estado) ? `<button class="btn bad" onclick="estado('${o.id}','anulado')">Anular</button>` : ''}
+      ${o.estado === 'anulado' && o.factura ? `<button class="btn ok" onclick="reactivarFactura('${o.id}')">↩️ Reactivar factura</button>` : ''}
       ${o.factura && o.estado !== 'anulado' ? `<button class="btn" onclick="vistaPrevia('${o.id}','cobro')">👁 Vista previa</button><button class="btn sec" onclick="imprimirVenta('${o.id}')">🖨 Documento de venta</button><button class="btn sec" onclick="imprimirCobro('${o.id}')">🖨 Cuenta de cobro</button><button class="btn sec" onclick="imprimir('${o.id}')">🖨 Remisión</button>` : ''}
       ${o.factura && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="revisar('${o.id}',true)">✏️ Editar factura</button>` : ''}
       ${(o.factura || o.canal === 'puesto') && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="formDevolucion('${o.id}')">↩️ Devolución</button>` : ''}
