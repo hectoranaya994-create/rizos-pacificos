@@ -4,7 +4,7 @@
 //   si no hay señal o tarda más de 4 s, abre la copia guardada en el celular.
 // · Librerías de Firebase (gstatic.com): se guardan la primera vez y se usan desde el celular.
 // Los datos (clientes, pedidos…) NO pasan por aquí: los maneja la app con su propia memoria y cola de envío.
-const CACHE = 'se-app-v1';
+const CACHE = 'se-app-v2';   // subir el número obliga a todos los equipos a botar las copias viejas
 const BASE = new URL('./', self.location).pathname;   // /rizos-pacificos/
 
 self.addEventListener('install', e => {
@@ -22,12 +22,12 @@ self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
-  if (u.origin === self.location.origin && u.pathname.startsWith(BASE)) e.respondWith(internetPrimero(r));
+  if (u.origin === self.location.origin && u.pathname.startsWith(BASE)) e.respondWith(internetPrimero(r, /admin\.html$/.test(u.pathname) ? 12000 : 4000));
   else if (u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/')) e.respondWith(guardadoPrimero(r));
   // todo lo demás (Firebase en tiempo real, otras páginas) pasa normal
 });
 
-async function internetPrimero(r) {
+async function internetPrimero(r, espera) {   // admin espera más: casi siempre se usa con internet
   const c = await caches.open(CACHE);
   // cache: 'no-cache' = siempre pregunta al servidor si hay versión nueva (no usa la copia vieja del navegador)
   const red = fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => { if (res && res.ok) c.put(r, res.clone()); return res; });
@@ -35,7 +35,7 @@ async function internetPrimero(r) {
   if (!guardado) return red;
   return Promise.race([
     red.catch(() => guardado),
-    new Promise(ok => setTimeout(() => ok(guardado), 4000))   // señal muy lenta: abre lo guardado
+    new Promise(ok => setTimeout(() => ok(guardado), espera))   // señal muy lenta: abre lo guardado
   ]);
 }
 
