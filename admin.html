@@ -905,7 +905,7 @@ function revisar(id, edit) {
   if (edit) {   // ✏️ Editar una factura ya aprobada (facturada, en ruta o entregada)
     if (!o || !o.factura || !VALIDOS.includes(o.estado)) return toast('Esta factura ya no se puede editar');
     const orig = {}; lineasDe(o).forEach(l => orig[l.pid] = (orig[l.pid] || 0) + l.cant);
-    REV = { id, edit: true, orig, lineas: lineasDe(o).map(l => ({ ...l, pedido: l.cant })), desc: o.desc || 0, pago: o.pago, externa: o.factura.externa || '', rechazo: false, costoHoy: false };
+    REV = { id, edit: true, orig, lineas: lineasDe(o).map(l => ({ ...l, pedido: l.cant })), desc: o.desc || 0, pago: o.pago, medio: o.medio || 'Efectivo', externa: o.factura.externa || '', rechazo: false, costoHoy: false };
     return revRender();
   }
   if (!o || o.estado !== 'por_aprobar') { toast('Este pedido ya no está por aprobar'); return render(); }
@@ -951,7 +951,8 @@ function revRender() {
     <div class="row" style="margin-top:12px;align-items:flex-start;justify-content:space-between">
       <div class="fg" style="flex:1 1 300px">
         <label>Descuento<select onchange="REV.desc=+this.value;revRender()">${[0, 2, 3, 5, 8, 10].map(d => `<option value="${d}" ${REV.desc === d ? 'selected' : ''}>${d}%</option>`).join('')}</select></label>
-        <label>Forma de pago<select onchange="REV.pago=this.value;revRender()"><option value="contado" ${REV.pago === 'contado' ? 'selected' : ''}>Contado</option>${c.plazo || REV.pago === 'credito' ? `<option value="credito" ${REV.pago === 'credito' ? 'selected' : ''}>Crédito${c.plazo ? ' ' + c.plazo + ' días' : ''}</option>` : ''}</select></label>
+        <label>Forma de pago<select onchange="REV.pago=this.value;revRender()"><option value="contado" ${REV.pago === 'contado' ? 'selected' : ''}>Contado</option>${c.plazo || REV.pago === 'credito' || REV.edit ? `<option value="credito" ${REV.pago === 'credito' ? 'selected' : ''}>Crédito ${c.plazo || 8} días</option>` : ''}</select></label>
+          ${REV.edit && REV.pago === 'contado' ? `<label>Pagó con<select onchange="REV.medio=this.value">${['Efectivo', 'Nequi'].map(m => `<option ${REV.medio === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
         <label>N° factura electrónica DIAN (opcional)<input id="revExt" value="${esc(REV.externa)}" oninput="REV.externa=this.value" placeholder="Si la emites en otro software"></label>
       </div>
       <div style="flex:0 1 300px;min-width:240px">
@@ -1015,7 +1016,8 @@ function guardarEdicionFactura() {
     [`pedidos/${o.id}/desc`]: REV.desc, [`pedidos/${o.id}/pago`]: REV.pago, [`pedidos/${o.id}/total`]: total,
     [`pedidos/${o.id}/vence`]: REV.pago === o.pago ? o.vence : REV.pago === 'credito' ? addDays(o.factura.fecha, c.plazo || 8) : o.factura.fecha,
     [`pedidos/${o.id}/factura/externa`]: REV.externa.trim(), [`pedidos/${o.id}/editadoTs`]: now,
-    [`pedidos/${o.id}/ediciones`]: [...(o.ediciones || []), { ts: now, total: o.total, desc: o.desc || 0, pago: o.pago, lineas: viejas.map(l => ({ pid: l.pid, cant: l.cant, precio: l.precio })) }].slice(-10)
+    [`pedidos/${o.id}/medio`]: REV.pago === 'contado' ? REV.medio : (o.medio || null),
+    [`pedidos/${o.id}/ediciones`]: [...(o.ediciones || []), { ts: now, total: o.total, desc: o.desc || 0, pago: o.pago, medio: o.medio || null, lineas: viejas.map(l => ({ pid: l.pid, cant: l.cant, precio: l.precio })) }].slice(-10)
   };
   pids.forEach(pid => { const d = (nuevo[pid] || 0) - (REV.orig[pid] || 0); if (d) upd[`productos/${pid}/stock`] = P(pid).stock - d; });
   guardar(upd); render(); verPedido(o.id);
@@ -1296,7 +1298,7 @@ function verPedido(id, recienFacturado, recienDespachado) {
       ${o.devoluciones ? `<div class="small mut" style="text-align:right">Ya descontadas devoluciones por ${fmt(sum(vals(o.devoluciones), d => d.valor))}</div>` : ''}
       ${o.pago === 'credito' && VALIDOS.includes(o.estado) ? `<div class="tot"><span>Abonado</span><span>${fmt(pagado(o))}</span></div>${reportado(o) ? `<div class="tot" style="color:var(--warn)"><span>Reportado por confirmar</span><span>${fmt(reportado(o))}</span></div>` : ''}<div class="tot" style="font-weight:700;color:${saldo ? 'var(--bad)' : 'var(--ok)'}"><span>Saldo</span><span>${saldo ? fmt(saldo) : 'Pagado ✓'}</span></div>` : ''}
     </div>
-    ${abonos(o).length ? `<h3 style="margin-top:14px">Abonos</h3><div class="list">${abonos(o).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(a => `<div class="it"><span class="b ${a.confirmado ? 'ok' : 'warn'}">${a.confirmado ? 'Confirmado' : 'Por confirmar'}</span><div class="x"><b>${fmt(a.valor)} · ${a.medio}</b><span class="small mut">${fFecha(a.fecha)}${a.reportadoPor ? ' · reportó ' + esc(V(a.reportadoPor).nombre) : ''}</span></div>${a.confirmado && o.estado !== 'anulado' ? `<button class="btn sm sec" onclick="reversarAbono('${o.id}','${a.id}')">Reversar</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${abonos(o).length ? `<h3 style="margin-top:14px">Abonos</h3><div class="list">${abonos(o).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(a => `<div class="it"><span class="b ${a.confirmado ? 'ok' : 'warn'}">${a.confirmado ? 'Confirmado' : 'Por confirmar'}</span><div class="x"><b>${fmt(a.valor)} · ${a.medio}</b><span class="small mut">${fFecha(a.fecha)}${a.reportadoPor ? ' · reportó ' + esc(V(a.reportadoPor).nombre) : ''}</span></div>${a.rc ? `<button class="btn sm sec" onclick="verRecibo('${a.rc}')">🧾 ${a.rc}</button>` : a.confirmado && o.estado !== 'anulado' ? `<button class="btn sm sec" onclick="generarReciboDe('${o.id}','${a.id}')">🧾 Generar recibo</button><button class="btn sm sec" onclick="reversarAbono('${o.id}','${a.id}')">Reversar</button>` : ''}</div>`).join('')}</div>` : ''}
     ${o.ediciones && o.ediciones.length ? `<div class="small mut" style="margin-top:10px">✏️ Factura corregida ${o.ediciones.length === 1 ? '1 vez' : o.ediciones.length + ' veces'} · última ${fFecha(iso(new Date(o.editadoTs)))} ${fHora(o.editadoTs)} · antes: ${o.ediciones.map(e => fmt(e.total)).join(' → ')} → ahora ${fmt(o.total)}</div>` : ''}
     ${o.devoluciones ? `<h3 style="margin-top:14px">Devoluciones</h3><div class="list">${vals(o.devoluciones).sort((a, b) => a.ts - b.ts).map(d => `<div class="it"><span class="b bad">${d.id}</span><div class="x"><b>−${fmt(d.valor)} · ${esc(d.motivo)}</b><span class="small mut">${fFecha(d.fecha)} · ${(d.lineas || []).filter(Boolean).map(l => l.cant + ' × ' + esc(P(l.pid) ? P(l.pid).nombre : l.pid) + (l.stock ? '' : ' (no volvió al inventario)')).join(', ')}${d.reembolso ? ' · se le devolvió ' + fmt(d.reembolso) + (d.cuenta ? ' de ' + esc(d.cuenta) : '') : ''}</span></div><button class="btn sm sec" onclick="imprimirDevolucion('${o.id}','${d.id}')">🖨 Nota</button></div>`).join('')}</div>` : ''}
     <div class="mfoot">
@@ -1305,7 +1307,7 @@ function verPedido(id, recienFacturado, recienDespachado) {
       ${o.factura && o.estado !== 'anulado' ? `<button class="btn" onclick="vistaPrevia('${o.id}','cobro')">👁 Vista previa</button><button class="btn sec" onclick="imprimirVenta('${o.id}')">🖨 Documento de venta</button><button class="btn sec" onclick="imprimirCobro('${o.id}')">🖨 Cuenta de cobro</button><button class="btn sec" onclick="imprimir('${o.id}')">🖨 Remisión</button>` : ''}
       ${o.factura && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="revisar('${o.id}',true)">✏️ Editar factura</button>` : ''}
       ${(o.factura || o.canal === 'puesto') && VALIDOS.includes(o.estado) && lineasDe(o).length ? `<button class="btn sec" onclick="formDevolucion('${o.id}')">↩️ Devolución</button>` : ''}
-      ${saldo ? `<button class="btn acc" onclick="formAbono('${o.id}')">Registrar abono</button>` : ''}
+      ${saldo ? `<button class="btn acc" onclick="formAbono('${o.id}')">🧾 Registrar abono</button>` : ''}
       ${c.tel ? `<a class="btn wa" target="_blank" href="${waLink(c.tel, textoPedido(o))}">WhatsApp al cliente</a>` : ''}
       ${o.estado === 'facturado' ? `<button class="btn acc" onclick="estado('${o.id}','despachado')">Marcar despachado</button>` : ''}
       ${o.estado === 'despachado' ? `<button class="btn ok" onclick="estado('${o.id}','entregado')">Marcar entregado</button>` : ''}
@@ -2342,7 +2344,7 @@ function movimientosCaja() {
   pedidos().forEach(o => {
     if (o.estado === 'anulado') return;
     const cli = C(o.clienteId) ? C(o.clienteId).nombre : '', num = o.factura ? o.factura.num : o.id;
-    abonos(o).filter(a => a.confirmado).forEach(a => out.push({ id: o.id + '_' + a.id, tipo: 'recaudo', fecha: a.fecha, ts: a.confirmadoTs || a.ts || tsDe(a.fecha), cuenta: cuentaDeMedio(a.medio), monto: a.valor, txt: 'Recaudo ' + num + ' · ' + cli + ' (' + a.medio + ')', auto: true }));
+    abonos(o).filter(a => a.confirmado).forEach(a => out.push({ id: o.id + '_' + a.id, tipo: 'recaudo', fecha: a.fecha, ts: a.confirmadoTs || a.ts || tsDe(a.fecha), cuenta: cuentaDeMedio(a.medio), monto: a.valor, txt: (a.rc ? a.rc + ' · ' : '') + 'Recaudo ' + num + ' · ' + cli + ' (' + a.medio + ')', auto: true }));
     if (o.pago === 'contado' && o.estado === 'entregado') out.push({ id: o.id + '_C', tipo: 'venta_contado', fecha: o.entregadoTs ? iso(new Date(o.entregadoTs)) : o.fecha, ts: o.entregadoTs || o.ts, cuenta: cuentaDeMedio(o.medio || 'Efectivo'), monto: o.total, txt: (o.canal === 'puesto' ? 'Venta puesto ' + num + ' (' + (o.medio || 'Efectivo') + ')' : 'Venta de contado ' + num + ' · ' + cli), auto: true });
   });
   vals(DB.liquidaciones).filter(l => l.estado === 'recibida' && l.diferencia).forEach(l => out.push({ id: 'LQ' + l.id, tipo: 'faltante', fecha: iso(new Date(l.recibidaTs || l.ts)), ts: l.recibidaTs || l.ts, cuenta: cuentaDeMedio('Efectivo'), monto: -l.diferencia, txt: (l.diferencia > 0 ? 'Faltante' : 'Sobrante') + ' en liquidación de ' + V(l.vendedorId).nombre, auto: true }));
@@ -2739,7 +2741,7 @@ function vCartera() {
   const liqs = vals(DB.liquidaciones).filter(l => l.estado === 'pendiente').sort((a, b) => a.ts - b.ts);
   const liqHist = vals(DB.liquidaciones).filter(l => l.estado !== 'pendiente').sort((a, b) => b.ts - a.ts).slice(0, 8);
   $('app').innerHTML = `
-  <h2>Cartera</h2>
+  <div class="row between"><h2>Cartera</h2><div class="row"><button class="btn sec" onclick="listaRecibos()">🧾 Recibos de caja</button></div></div>
   <div class="kpis">
     <div class="kpi"><div class="l">Total por cobrar</div><div class="v">${fmt(tot)}</div><div class="s">${ab.length} facturas · ${new Set(ab.map(o => o.clienteId)).size} clientes</div></div>
     <div class="kpi"><div class="l">Recaudado este mes</div><div class="v" style="color:var(--ok)">${fmt(recaudo)}</div><div class="s">Abonos confirmados</div></div>
@@ -2758,11 +2760,15 @@ function tablaCartera() {
   const rows = pedidos().filter(o => saldoPedido(o) > 0 && (!FK.rango || rangoMora(o) === FK.rango) && (!FK.ven || o.vendedorId === FK.ven) && (!q || (C(o.clienteId).nombre + ' ' + o.factura.num).toLowerCase().includes(q))).sort((a, b) => a.vence.localeCompare(b.vence));
   $('tbCar').innerHTML = rows.map(o => { const c = C(o.clienteId), d = diasEntre(o.vence, T), r = RANGOS[rangoMora(o)], s = saldoPedido(o); const msg = `Hola ${c.contacto.split(' ')[0]}, le saluda ${EMPRESA}. Le recordamos el saldo de la factura ${o.factura.num} por ${fmt(s)}, ${d > 0 ? 'vencida hace ' + d + ' días' : 'con vencimiento el ' + fFecha(o.vence)}. Puede pagar por Nequi, Daviplata o en efectivo a su vendedor. ¡Gracias!`; return `<tr class="clk" onclick="verPedido('${o.id}')"><td><b>${esc(c.nombre)}</b><div class="small mut">${esc(c.municipio)} · ${esc(V(c.vendedorId).nombre)}</div></td><td>${o.factura.num}</td><td>${fFecha(o.fecha)}</td><td>${fFecha(o.vence)}</td><td><span class="b ${r[0]}">${d > 0 ? d + ' días' : 'Al día'}</span></td><td class="n">${fmt(o.total)}</td><td class="n">${fmt(pagado(o))}${reportado(o) ? `<div class="small" style="color:var(--warn)">+${fmt(reportado(o))} por confirmar</div>` : ''}</td><td class="n"><b>${fmt(s)}</b></td><td onclick="event.stopPropagation()"><div style="display:flex;gap:6px"><button class="btn sm acc" onclick="formAbono('${o.id}')">Abono</button><a class="btn sm wa" target="_blank" href="${waLink(c.tel, msg)}">Cobrar</a></div></td></tr>`; }).join('') || '<tr><td colspan="9" class="mut">No hay saldos con estos filtros. 🎉</td></tr>';
 }
-function confirmarAbono(pid, aid, ok) {
+async function confirmarAbono(pid, aid, ok) {
   const o = PED(pid), a = o.abonos[aid];
   if (ok) {
     if (a.valor > saldoPedido(o)) return toast('El abono supera el saldo actual (' + fmt(saldoPedido(o)) + '). Recházalo y registra el valor correcto.');
-    guardar({ [`pedidos/${pid}/abonos/${aid}/confirmado`]: true, [`pedidos/${pid}/abonos/${aid}/confirmadoTs`]: Date.now() }); toast('Abono confirmado');
+    let id; try { id = await nuevoNumRC(); } catch (e) { return toast(e.message); }
+    const now = Date.now();
+    guardar({ [`pedidos/${pid}/abonos/${aid}/confirmado`]: true, [`pedidos/${pid}/abonos/${aid}/confirmadoTs`]: now, [`pedidos/${pid}/abonos/${aid}/rc`]: id,
+      ['recibos/' + id]: { id, clienteId: o.clienteId, fecha: a.fecha, ts: now, medio: a.medio, valor: a.valor, nota: '', origen: 'reporte', vendedorId: a.reportadoPor || null, items: [{ pid, aid, valor: a.valor }], estado: 'activo' } });
+    toast('Abono confirmado · ' + id);
   } else { if (!confirm('¿Rechazar este recaudo reportado?')) return; guardar({ [`pedidos/${pid}/abonos/${aid}`]: null }); toast('Recaudo rechazado'); }
   render();
 }
@@ -2780,20 +2786,32 @@ function recibirLiq(id) {
     <div class="alert info">Al recibir, todos los abonos quedan confirmados y bajan el saldo de cada factura. Verifica antes los pagos digitales.</div>
     <div class="mfoot"><button class="btn bad" onclick="devolverLiq('${id}')">Devolver al vendedor</button><button class="btn ok" onclick="confirmarLiq('${id}')">✓ Recibir y confirmar</button></div>`, true);
 }
-function confirmarLiq(id) {
+async function confirmarLiq(id) {
   const l = DB.liquidaciones[id], rec = +$('lqEf').value || 0, dif = (l.totales.Efectivo || 0) - rec;
   if (dif && !confirm(`Hay una diferencia de ${fmt(dif)} en efectivo. ¿Recibir igual y dejarla registrada?`)) return;
   const upd = { [`liquidaciones/${id}/estado`]: 'recibida', [`liquidaciones/${id}/efectivoRecibido`]: rec, [`liquidaciones/${id}/diferencia`]: dif, [`liquidaciones/${id}/nota`]: $('lqNota').value.trim(), [`liquidaciones/${id}/recibidaTs`]: Date.now() };
-  const saldo = {}, omitidos = [];
+  const saldo = {}, omitidos = [], ok = [];
   l.items.forEach(it => {
     const o = PED(it.pid); if (!o || !o.abonos || !o.abonos[it.aid]) return;
     if (saldo[o.id] == null) saldo[o.id] = saldoPedido(o);
     if (it.valor > saldo[o.id]) { omitidos.push(o.factura.num); return; }
     saldo[o.id] -= it.valor;
     upd[`pedidos/${o.id}/abonos/${it.aid}/confirmado`] = true; upd[`pedidos/${o.id}/abonos/${it.aid}/confirmadoTs`] = Date.now();
+    ok.push({ o, it });
   });
+  // Un recibo de caja por cliente y medio de pago
+  const grupos = {}; ok.forEach(x => { const k = x.o.clienteId + '|' + x.it.medio; (grupos[k] = grupos[k] || []).push(x); });
+  const now = Date.now(), rcs = [];
+  for (const k in grupos) {
+    let rc; try { rc = await nuevoNumRC(); } catch (e) { return toast(e.message + '. No se recibió la liquidación.'); }
+    const g = grupos[k], o0 = g[0].o, a0 = o0.abonos[g[0].it.aid];
+    g.forEach(x => upd[`pedidos/${x.o.id}/abonos/${x.it.aid}/rc`] = rc);
+    upd['recibos/' + rc] = { id: rc, clienteId: o0.clienteId, fecha: a0.fecha || l.fecha, ts: now, medio: g[0].it.medio, valor: sum(g, x => x.it.valor), nota: '', origen: 'liquidacion', vendedorId: l.vendedorId, liqId: id, items: g.map(x => ({ pid: x.o.id, aid: x.it.aid, valor: x.it.valor })), estado: 'activo' };
+    rcs.push(rc);
+  }
+  if (rcs.length) upd[`liquidaciones/${id}/recibos`] = rcs;
   guardar(upd); closeModal(); render();
-  toast(omitidos.length ? `Recibida. Revisa ${omitidos.join(', ')}: el abono supera el saldo` : 'Liquidación recibida · abonos confirmados');
+  toast(omitidos.length ? `Recibida. Revisa ${omitidos.join(', ')}: el abono supera el saldo` : `Liquidación recibida · ${rcs.length} recibo${rcs.length === 1 ? '' : 's'} de caja generado${rcs.length === 1 ? '' : 's'}`);
 }
 function devolverLiq(id) {
   const mot = prompt('Motivo de la devolución (lo verá el vendedor):'); if (!mot) return;
@@ -2801,20 +2819,164 @@ function devolverLiq(id) {
   l.items.forEach(it => { if (PED(it.pid) && PED(it.pid).abonos && PED(it.pid).abonos[it.aid]) upd[`pedidos/${it.pid}/abonos/${it.aid}/liqId`] = null; });
   guardar(upd); closeModal(); render(); toast('Liquidación devuelta');
 }
-function formAbono(id) {
-  const o = PED(id), s = saldoPedido(o);
-  openModal('Registrar abono · ' + o.factura.num, `
-    <div class="small mut" style="margin-bottom:10px">${esc(C(o.clienteId).nombre)} · Saldo <b>${fmt(s)}</b></div>
-    <div class="fg"><label>Valor<input id="abVal" type="number" min="1" max="${s}" value="${s}"></label><label>Medio de pago<select id="abMed">${MEDIOS_PAGO.map(m => `<option>${m}</option>`).join('')}</select></label><label>Fecha<input id="abFec" type="date" value="${TODAY()}"></label></div>
-    <div class="mfoot"><button class="btn sec" onclick="verPedido('${id}')">Cancelar</button><button class="btn" onclick="guardarAbono('${id}')">Guardar abono</button></div>`);
+/* ---------- RECIBOS DE CAJA (RC) ----------
+DB.recibos/{RC-000001} = { id, clienteId, fecha, ts, medio, valor, nota, origen: oficina|liquidacion|reporte|retroactivo,
+  vendedorId?, liqId?, items: [{ pid, aid, valor }], estado: activo|anulado, motivo?, anuladoTs?, editadoTs?, ediciones: [{ ts, fecha, medio, valor, items }] }
+Cada abono guarda rc: 'RC-000001'. El saldo de las facturas sigue saliendo de los abonos; el recibo es el soporte que los agrupa.
+El consecutivo sale de seq/rc con transacción (igual que las facturas): necesita internet y nunca se repite. */
+const ORIGEN_RC = { oficina: 'Registrado en oficina', liquidacion: 'Liquidación del vendedor', reporte: 'Reportado por el vendedor', retroactivo: 'Generado de un abono anterior' };
+const recibos = () => vals(DB.recibos || {});
+const RCnum = n => 'RC-' + String(n).padStart(6, '0');
+async function nuevoNumRC() { return RCnum(await siguiente('rc')); }
+const abiertasDe = cid => pedidos().filter(o => o.clienteId === cid && saldoPedido(o) > 0).sort((a, b) => a.vence.localeCompare(b.vence));
+let RCF = null;   // recibo que se está llenando o editando
+function formAbono(id) { formRecibo(PED(id).clienteId, id); }
+function formRecibo(cid, pid, rcId) {
+  const r = rcId ? DB.recibos[rcId] : null, enRc = {};
+  if (r) r.items.forEach(it => enRc[it.pid] = (enRc[it.pid] || 0) + it.valor);
+  const ids = [...new Set([...abiertasDe(cid).map(o => o.id), ...Object.keys(enRc)])].filter(x => PED(x) && PED(x).factura);
+  const fs = ids.map(x => { const o = PED(x); return { id: x, num: o.factura.num, vence: o.vence, max: saldoPedido(o) + (enRc[x] || 0), val: r ? (enRc[x] || 0) : (x === pid ? saldoPedido(o) : 0) }; }).sort((a, b) => a.vence.localeCompare(b.vence));
+  RCF = { cid, rcId: rcId || null, fs };
+  openModal((r ? 'Editar recibo ' + r.id : 'Nuevo recibo de caja') + ' · ' + C(cid).nombre, `
+    ${r ? `<div class="alert warn">Al guardar se ajustan los abonos de cada factura. El número ${r.id} no cambia y la versión anterior queda en el historial.${r.liqId ? ' Ojo: este recibo salió de una liquidación del vendedor.' : ''}</div>` : ''}
+    <div class="fg">
+      <label>Valor recibido<input id="rcTot" type="number" min="1" value="${r ? r.valor : sum(fs, f => f.val)}" oninput="rcSuma()"></label>
+      <label>Medio de pago<select id="rcMed">${MEDIOS_PAGO.map(m => `<option ${r && r.medio === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+      <label>Fecha<input id="rcFec" type="date" value="${r ? r.fecha : TODAY()}"></label>
+    </div>
+    <div class="row" style="margin:10px 0 6px"><button class="btn sm sec" onclick="rcRepartir()">↧ Repartir el valor recibido a las facturas más antiguas</button></div>
+    <div class="tw"><table><thead><tr><th>Factura</th><th>Vence</th><th class="n">Saldo</th><th class="n">Aplicar</th></tr></thead><tbody>
+    ${fs.map((f, i) => `<tr><td>${f.num}</td><td>${fFecha(f.vence)}</td><td class="n">${fmt(f.max)}</td><td class="n"><input type="number" min="0" max="${f.max}" value="${f.val || ''}" style="width:120px;text-align:right" oninput="RCF.fs[${i}].val=Math.max(0,Math.round(+this.value||0));rcSuma()"></td></tr>`).join('') || '<tr><td colspan="4" class="mut">Este cliente no tiene facturas con saldo.</td></tr>'}
+    </tbody></table></div>
+    <div class="small" id="rcInfo" style="margin-top:6px;font-weight:700"></div>
+    <label class="f" style="margin-top:8px">Nota (opcional)<input id="rcNota" value="${esc((r && r.nota) || '')}" placeholder="Ej: transferencia #1234, pagó con billete de 100 mil…"></label>
+    <div class="mfoot"><button class="btn sec" onclick="${r ? `verRecibo('${r.id}')` : pid ? `verPedido('${pid}')` : 'closeModal()'}">Cancelar</button><button class="btn ok" id="rcBtn" onclick="guardarRecibo()">${r ? '💾 Guardar cambios' : '🧾 Generar recibo'}</button></div>`, true);
+  rcSuma();
 }
-function guardarAbono(id) {
-  const o = PED(id), s = saldoPedido(o), v = Math.round(+$('abVal').value);
-  if (!(v > 0)) return toast('Valor inválido');
-  if (v > s) return toast('El abono no puede superar el saldo (' + fmt(s) + ')');
-  const aid = uid('A');
-  guardar({ [`pedidos/${id}/abonos/${aid}`]: { id: aid, fecha: $('abFec').value || TODAY(), ts: Date.now(), valor: v, medio: $('abMed').value, confirmado: true } });
-  render(); verPedido(id); toast(v === s ? 'Factura pagada ✓' : 'Abono registrado');
+function rcRepartir() {
+  let rest = Math.max(0, Math.round(+$('rcTot').value || 0));
+  RCF.fs.forEach(f => { f.val = Math.min(f.max, rest); rest -= f.val; });
+  document.querySelectorAll('#mBody tbody input').forEach((inp, i) => inp.value = RCF.fs[i].val || '');
+  rcSuma();
+  if (rest > 0) toast('Sobran ' + fmt(rest) + ': el valor recibido supera el saldo del cliente');
+}
+function rcSuma() {
+  const ap = sum(RCF.fs, f => f.val), tot = Math.round(+$('rcTot').value || 0), malo = RCF.fs.find(f => f.val > f.max);
+  $('rcInfo').innerHTML = !tot && !ap ? '<span class="mut">Escribe el valor recibido y toca "Repartir", o pon el valor en cada factura.</span>'
+    : malo ? `<span style="color:var(--bad)">${malo.num}: no puede pasar del saldo (${fmt(malo.max)})</span>`
+    : ap === tot ? `<span style="color:var(--ok)">Aplicado ${fmt(ap)} ✓ cuadra con el valor recibido</span>`
+    : `<span style="color:var(--warn)">Aplicado ${fmt(ap)} · recibido ${fmt(tot)} · diferencia ${fmt(tot - ap)}</span>`;
+}
+async function guardarRecibo() {
+  const { cid, rcId } = RCF, its = RCF.fs.filter(f => f.val > 0), tot = sum(its, f => f.val), recib = Math.round(+$('rcTot').value || 0);
+  if (!its.length) return toast('Escribe cuánto se aplica a cada factura');
+  const malo = RCF.fs.find(f => f.val > f.max); if (malo) return toast(malo.num + ': el valor supera el saldo');
+  if (recib !== tot) return toast('El valor recibido (' + fmt(recib) + ') no cuadra con lo aplicado (' + fmt(tot) + '). Usa "Repartir" o corrige los valores.');
+  const fecha = $('rcFec').value || TODAY(), medio = $('rcMed').value, nota = $('rcNota').value.trim(), now = Date.now(), upd = {};
+  const nuevoAbono = (pid, valor, id) => { const aid = uid('A'); upd[`pedidos/${pid}/abonos/${aid}`] = { id: aid, fecha, ts: now, valor, medio, confirmado: true, confirmadoTs: now, rc: id }; return { pid, aid, valor }; };
+  $('rcBtn').disabled = true;
+  if (!rcId) {
+    let id; try { id = await nuevoNumRC(); } catch (e) { $('rcBtn').disabled = false; return toast(e.message); }
+    upd['recibos/' + id] = { id, clienteId: cid, fecha, ts: now, medio, valor: tot, nota, origen: 'oficina', items: its.map(f => nuevoAbono(f.id, f.val, id)), estado: 'activo' };
+    guardar(upd); render(); verRecibo(id); return toast('✅ Recibo ' + id + ' generado');
+  }
+  const r = DB.recibos[rcId];
+  if (!r || r.estado !== 'activo') { closeModal(); return toast('Ese recibo ya no se puede editar'); }
+  const viejos = {}; r.items.forEach(it => (viejos[it.pid] = viejos[it.pid] || []).push(it));
+  const items = its.map(f => {
+    const vs = viejos[f.id] || [], k = vs.find(x => PED(f.id).abonos && PED(f.id).abonos[x.aid]); delete viejos[f.id];
+    vs.filter(x => x !== k).forEach(x => upd[`pedidos/${f.id}/abonos/${x.aid}`] = null);
+    if (!k) return nuevoAbono(f.id, f.val, rcId);
+    Object.assign(upd, { [`pedidos/${f.id}/abonos/${k.aid}/valor`]: f.val, [`pedidos/${f.id}/abonos/${k.aid}/fecha`]: fecha, [`pedidos/${f.id}/abonos/${k.aid}/medio`]: medio });
+    return { pid: f.id, aid: k.aid, valor: f.val };
+  });
+  Object.values(viejos).flat().forEach(x => upd[`pedidos/${x.pid}/abonos/${x.aid}`] = null);
+  Object.assign(upd, { [`recibos/${rcId}/items`]: items, [`recibos/${rcId}/fecha`]: fecha, [`recibos/${rcId}/medio`]: medio, [`recibos/${rcId}/valor`]: tot, [`recibos/${rcId}/nota`]: nota, [`recibos/${rcId}/editadoTs`]: now,
+    [`recibos/${rcId}/ediciones`]: [...(r.ediciones || []), { ts: now, fecha: r.fecha, medio: r.medio, valor: r.valor, items: r.items }].slice(-10) });
+  guardar(upd); render(); verRecibo(rcId); toast('✅ Recibo ' + rcId + ' actualizado');
+}
+function verRecibo(id) {
+  const r = (DB.recibos || {})[id]; if (!r) return toast('No existe el recibo ' + id);
+  const c = C(r.clienteId), an = r.estado === 'anulado';
+  openModal('Recibo de caja ' + id, `
+    <div class="row" style="gap:8px;margin-bottom:6px">${an ? '<span class="b bad">ANULADO</span>' : '<span class="b ok">Activo</span>'}<span class="small mut">${fFecha(r.fecha)} · ${esc(r.medio)} · ${ORIGEN_RC[r.origen] || ''}${r.vendedorId ? ' · ' + esc(V(r.vendedorId).nombre) : ''}</span></div>
+    <h3 style="margin:4px 0 8px">${esc(c.nombre)}</h3>
+    <div class="tw"><table><thead><tr><th>Factura</th><th class="n">Aplicado</th><th class="n">Saldo hoy</th></tr></thead><tbody>${r.items.map(it => { const o = PED(it.pid); return `<tr class="clk" onclick="verPedido('${it.pid}')"><td>${o && o.factura ? o.factura.num : '—'}</td><td class="n">${fmt(it.valor)}</td><td class="n">${o ? fmt(saldoPedido(o)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+    <div class="tot big" style="max-width:320px;margin:8px 0 0 auto"><span>Total recibido</span><span>${fmt(r.valor)}</span></div>
+    ${r.nota ? `<p class="small" style="margin-top:8px">📝 ${esc(r.nota)}</p>` : ''}
+    ${an ? `<div class="alert bad">Anulado el ${fFecha(iso(new Date(r.anuladoTs)))} ${fHora(r.anuladoTs)} · ${esc(r.motivo)}</div>` : ''}
+    ${(r.ediciones || []).length ? `<div class="small mut" style="margin-top:6px">✏️ Editado ${r.ediciones.length === 1 ? '1 vez' : r.ediciones.length + ' veces'} · antes: ${r.ediciones.map(e => fmt(e.valor) + ' ' + e.medio).join(' → ')} → ahora ${fmt(r.valor)} ${esc(r.medio)}</div>` : ''}
+    <div class="mfoot">
+      ${!an ? `<button class="btn bad" onclick="anularRecibo('${id}')">Anular</button><button class="btn sec" onclick="formRecibo('${r.clienteId}',null,'${id}')">✏️ Editar</button>` : ''}
+      <button class="btn sec" onclick="imprimirRecibo('${id}')">🖨 Imprimir</button>
+      ${c.tel && !an ? `<a class="btn wa" target="_blank" href="${waLink(c.tel, textoRecibo(id))}">WhatsApp al cliente</a>` : ''}
+      <button class="btn sec" onclick="listaRecibos()">Ver todos los recibos</button>
+    </div>`, true);
+}
+function anularRecibo(id) {
+  const r = DB.recibos[id]; if (!r || r.estado !== 'activo') return;
+  const mot = prompt(`Anular ${id} de ${C(r.clienteId).nombre} por ${fmt(r.valor)}.\n\nLas facturas vuelven a quedar con ese saldo y la plata sale de ${r.medio}. El número ${id} queda anulado y no se vuelve a usar.${r.liqId ? '\nOjo: este recibo salió de una liquidación del vendedor.' : ''}\n\nEscribe el motivo:`);
+  if (!mot) return;
+  const now = Date.now(), upd = { [`recibos/${id}/estado`]: 'anulado', [`recibos/${id}/motivo`]: mot, [`recibos/${id}/anuladoTs`]: now };
+  r.items.forEach(it => { const o = PED(it.pid), a = o && o.abonos && o.abonos[it.aid]; if (!a) return;
+    upd[`pedidos/${it.pid}/abonos/${it.aid}`] = null; upd[`pedidos/${it.pid}/abonosReversados/${it.aid}`] = { ...a, reversadoTs: now, motivo: 'Recibo ' + id + ' anulado: ' + mot }; });
+  guardar(upd); render(); verRecibo(id); toast(id + ' anulado');
+}
+// Abonos de antes de los recibos: se les puede sacar su recibo cuando se necesite
+async function generarReciboDe(pid, aid) {
+  const o = PED(pid), a = o && o.abonos && o.abonos[aid]; if (!a || a.rc || !a.confirmado) return;
+  let id; try { id = await nuevoNumRC(); } catch (e) { return toast(e.message); }
+  const now = Date.now();
+  guardar({ [`pedidos/${pid}/abonos/${aid}/rc`]: id, ['recibos/' + id]: { id, clienteId: o.clienteId, fecha: a.fecha, ts: now, medio: a.medio, valor: a.valor, nota: '', origen: 'retroactivo', vendedorId: a.reportadoPor || null, items: [{ pid, aid, valor: a.valor }], estado: 'activo' } });
+  render(); verRecibo(id); toast('✅ Recibo ' + id + ' generado');
+}
+function textoRecibo(id) {
+  const r = DB.recibos[id], c = C(r.clienteId);
+  return `Hola ${String(c.contacto || c.nombre).split(' ')[0]}, le saluda ${EMPRESA}.\n🧾 Recibo de caja ${id} del ${fFecha(r.fecha)}: recibimos ${fmt(r.valor)} (${r.medio}).\n${r.items.map(it => { const o = PED(it.pid); return `• ${o.factura.num}: ${fmt(it.valor)} · queda ${fmt(saldoPedido(o))}`; }).join('\n')}\nSaldo total pendiente: ${fmt(sum(abiertasDe(r.clienteId), saldoPedido))}. ¡Gracias por su pago!`;
+}
+function imprimirRecibo(id) {
+  const r = DB.recibos[id], c = C(r.clienteId), e = DB.config.empresa || {}, an = r.estado === 'anulado', B = 'border:1px solid #444', L = 'font-size:10px;color:#555;display:block';
+  const pend = sum(abiertasDe(r.clienteId), saldoPedido);
+  $('print').innerHTML = `<div class="doc" style="-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12.5px;line-height:1.45;position:relative">
+    ${an ? '<div style="position:absolute;top:34%;left:0;right:0;text-align:center;font-size:96px;font-weight:900;color:rgba(200,0,0,.16);transform:rotate(-18deg);pointer-events:none">ANULADO</div>' : ''}
+    <table style="width:100%;border:0;margin-bottom:6px"><tr>
+      <td style="border:0;vertical-align:top"><div style="display:flex;align-items:center;gap:10px">${e.logo ? logoDoc(60) : ''}<div>${nombreDoc(26)}${e.lema ? `<div style="font-size:11px;color:${MARCA1};font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-top:4px">${esc(e.lema)}</div>` : ''}</div></div>
+        <div style="margin-top:6px;font-size:11px;line-height:1.4">${e.titular ? '<b>' + esc(e.titular) + '</b><br>' : ''}${e.doc ? esc(e.doc) + '<br>' : ''}${[e.dir, e.tel ? 'Tel. ' + e.tel : ''].filter(Boolean).map(esc).join(' · ')}</div></td>
+      <td style="border:0;vertical-align:top;text-align:right"><div style="display:inline-block;${B};border-color:${MARCA1};border-radius:8px;padding:8px 12px;text-align:center">
+        <div style="font-size:11px;letter-spacing:.5px">RECIBO DE CAJA No.</div><div style="font-size:20px;font-weight:800;color:${MARCA2}">${id}</div><div style="font-size:11px">${fFecha(r.fecha)}</div></div></td></tr></table>
+    <table style="width:100%;border-collapse:collapse;margin:8px 0">
+      <tr><td style="${B};padding:6px"><span style="${L}">Recibimos de</span><b>${esc(c.nombre)}</b>${c.nit ? ' · NIT/C.C. ' + esc(c.nit) : ''}${c.municipio ? ' · ' + esc(c.municipio) : ''}</td><td style="${B};padding:6px;width:28%"><span style="${L}">Medio de pago</span><b>${esc(r.medio)}</b></td></tr>
+      <tr><td colspan="2" style="${B};padding:6px"><span style="${L}">La suma de</span><b>${numLetras(r.valor)}${r.valor >= 1e6 && r.valor % 1e6 === 0 ? ' DE' : ''} PESOS M/CTE (${fmt(r.valor)})</b></td></tr></table>
+    <p style="margin:6px 0">Por concepto de: abono / pago de las siguientes facturas:</p>
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#E3F0F0"><th style="${B};padding:5px">Factura</th><th style="${B};padding:5px">Fecha</th><th style="${B};padding:5px;text-align:right">Valor factura</th><th style="${B};padding:5px;text-align:right">Abono</th><th style="${B};padding:5px;text-align:right">Saldo hoy</th></tr></thead><tbody>
+    ${r.items.map(it => { const o = PED(it.pid); return `<tr><td style="${B};padding:4px">${o.factura.num}</td><td style="${B};padding:4px">${fFecha(o.factura.fecha || o.fecha)}</td><td style="${B};padding:4px;text-align:right">${fmt(o.total)}</td><td style="${B};padding:4px;text-align:right"><b>${fmt(it.valor)}</b></td><td style="${B};padding:4px;text-align:right">${fmt(saldoPedido(o))}</td></tr>`; }).join('')}
+    </tbody></table>
+    <div style="max-width:300px;margin:8px 0 0 auto"><div class="tot big"><span>TOTAL RECIBIDO</span><span>${fmt(r.valor)}</span></div></div>
+    <p style="margin:8px 0 0">Saldo pendiente total del cliente: <b>${fmt(pend)}</b></p>
+    ${r.nota ? `<p style="margin:6px 0 0">Nota: ${esc(r.nota)}</p>` : ''}
+    ${an ? `<p style="margin:8px 0 0;color:#b00"><b>RECIBO ANULADO</b> el ${fFecha(iso(new Date(r.anuladoTs)))}: ${esc(r.motivo)}</p>` : ''}
+    <div class="firmas"><div>Recibió · ${esc(EMPRESA)}</div><div>Entregó (firma y sello del cliente)</div></div></div>`;
+  salidaDoc();
+}
+const FRC = { q: '', est: '' };
+function listaRecibos() {
+  const conSaldo = clientes().filter(c => abiertasDe(c.id).length).sort((a, b) => a.nombre.localeCompare(b.nombre)), mes = TODAY().slice(0, 7);
+  const act = recibos().filter(r => r.estado === 'activo');
+  openModal('Recibos de caja', `
+    <div class="kpis" style="margin-bottom:10px">
+      <div class="kpi"><div class="l">Recibido hoy</div><div class="v" style="font-size:20px">${fmt(sum(act.filter(r => r.fecha === TODAY()), r => r.valor))}</div><div class="s">${act.filter(r => r.fecha === TODAY()).length} recibos</div></div>
+      <div class="kpi"><div class="l">Recibido este mes</div><div class="v" style="font-size:20px">${fmt(sum(act.filter(r => r.fecha.startsWith(mes)), r => r.valor))}</div><div class="s">${act.filter(r => r.fecha.startsWith(mes)).length} recibos</div></div>
+    </div>
+    <div class="row" style="margin-bottom:10px"><select id="rcCli" class="grow"><option value="">Nuevo recibo para… (clientes con saldo)</option>${conSaldo.map(c => `<option value="${c.id}">${esc(c.nombre)} · debe ${fmt(sum(abiertasDe(c.id), saldoPedido))}</option>`).join('')}</select><button class="btn ok" onclick="if($('rcCli').value)formRecibo($('rcCli').value)">+ Nuevo recibo</button></div>
+    <div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Buscar RC, cliente o factura…" value="${esc(FRC.q)}" oninput="FRC.q=this.value;tablaRecibos()">
+      <select style="width:auto" onchange="FRC.est=this.value;tablaRecibos()"><option value="">Todos</option><option value="activo" ${FRC.est === 'activo' ? 'selected' : ''}>Activos</option><option value="anulado" ${FRC.est === 'anulado' ? 'selected' : ''}>Anulados</option></select></div>
+    <div class="tw"><table><thead><tr><th>Recibo</th><th>Fecha</th><th>Cliente</th><th>Facturas</th><th>Medio</th><th class="n">Valor</th></tr></thead><tbody id="tbRc"></tbody></table></div>`, true);
+  tablaRecibos();
+}
+function tablaRecibos() {
+  const q = FRC.q.toLowerCase().trim(), nums = r => r.items.map(it => PED(it.pid) && PED(it.pid).factura ? PED(it.pid).factura.num : '').join(', ');
+  const rs = recibos().filter(r => (!FRC.est || r.estado === FRC.est) && (!q || (r.id + ' ' + C(r.clienteId).nombre + ' ' + nums(r)).toLowerCase().includes(q))).sort((a, b) => b.ts - a.ts).slice(0, 200);
+  $('tbRc').innerHTML = rs.map(r => `<tr class="clk" onclick="verRecibo('${r.id}')" style="${r.estado === 'anulado' ? 'opacity:.55' : ''}"><td><b>${r.id}</b>${r.estado === 'anulado' ? ' <span class="b bad">Anulado</span>' : ''}</td><td>${fFecha(r.fecha)}</td><td>${esc(C(r.clienteId).nombre)}</td><td class="small">${nums(r)}</td><td>${esc(r.medio)}</td><td class="n">${fmt(r.valor)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Todavía no hay recibos de caja.</td></tr>';
 }
 
 
